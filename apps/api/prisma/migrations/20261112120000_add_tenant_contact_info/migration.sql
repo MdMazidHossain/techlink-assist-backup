@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "Tenant" ADD COLUMN IF NOT EXISTS "contactEmail" TEXT,
+ADD COLUMN IF NOT EXISTS "contactPhone" TEXT,
+ADD COLUMN IF NOT EXISTS "address" TEXT;
