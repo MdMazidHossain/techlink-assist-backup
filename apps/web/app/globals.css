@@ -5,3 +5,15 @@ body {
   background: #0a0a0a;
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* mobile-responsive-baseline */
+html, body { max-width: 100%; overflow-x: hidden; }
+img, video { max-width: 100%; }
+main { min-width: 0; }
+
+@media (max-width: 767px) {
+  /* wide tables scroll sideways inside their own box instead of breaking the page */
+  table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; }
+  /* 16px stops iPhone from zooming when a field is tapped */
+  input, select, textarea { font-size: 16px; }
+}

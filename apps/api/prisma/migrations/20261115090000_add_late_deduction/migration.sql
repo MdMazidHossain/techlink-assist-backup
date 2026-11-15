@@ -1,0 +1,10 @@
+-- AlterTable
+ALTER TABLE "AttendanceSetting" ADD COLUMN     "enableLateDeduction" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "lateDeductionAmount" DOUBLE PRECISION NOT NULL DEFAULT 0,
+ADD COLUMN     "lateDeductionType" TEXT NOT NULL DEFAULT 'PERCENT',
+ADD COLUMN     "lateGraceMinutes" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "lateLimitPerMonth" INTEGER NOT NULL DEFAULT 0;
+
+-- AlterTable
+ALTER TABLE "Payslip" ADD COLUMN     "lateDeduction" DOUBLE PRECISION NOT NULL DEFAULT 0,
+ADD COLUMN     "otherDeduction" DOUBLE PRECISION NOT NULL DEFAULT 0;

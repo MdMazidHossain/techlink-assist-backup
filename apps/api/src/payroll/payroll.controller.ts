@@ -81,6 +81,12 @@ export class PayrollController {
     return this.service.setOvertime(req.user.tenantId, id, data ? data.hours : undefined);
   }
 
+  @Patch(':id/deduction')
+  @RequirePermissions('MANAGE_PAYROLL')
+  setDeduction(@Req() req: AuthReq, @Param('id') id: string, @Body() data: any) {
+    return this.service.setOtherDeduction(req.user.tenantId, id, data ? data.amount : undefined);
+  }
+
   @Post('send-emails')
   @RequirePermissions('MANAGE_PAYROLL')
   sendAll(@Req() req: AuthReq, @Body() data: any) {

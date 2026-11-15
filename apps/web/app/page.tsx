@@ -521,7 +521,7 @@ export default function Home() {
   };
 
   const grad = 'bg-gradient-to-r from-blue-400 via-blue-500 to-purple-500 bg-clip-text text-transparent';
-  const card = 'group relative rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur p-7 transition-all duration-300 hover:border-blue-500/50 hover:bg-white/[0.05] hover:-translate-y-0.5';
+  const card = 'group relative rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur p-5 sm:p-7 transition-all duration-300 hover:border-blue-500/50 hover:bg-white/[0.05] hover:-translate-y-0.5';
   const navLinks = [
     { label: 'Services', href: '#services' },
     { label: 'Portals', href: '#portals' },
@@ -534,7 +534,7 @@ export default function Home() {
     <div className="min-h-screen bg-[#030712] text-white overflow-x-hidden">
       {/* NAV */}
       <header className="fixed top-0 inset-x-0 z-50 border-b border-white/5 bg-[#030712]/75 backdrop-blur-xl">
-        <div className="max-w-6xl mx-auto flex items-center justify-between px-6 h-16">
+        <div className="max-w-6xl mx-auto flex items-center justify-between px-4 sm:px-6 h-16">
           <a href="/" className="flex items-center gap-3">
             <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-lg font-bold shadow-lg shadow-blue-500/30 ring-1 ring-white/20">T</span>
             <span className="hidden sm:flex flex-col leading-tight">
@@ -583,7 +583,7 @@ export default function Home() {
             <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
             Tickets · Assets · Employees · Billing
           </span>
-          <h1 className="mt-6 text-4xl sm:text-6xl font-bold tracking-tight leading-[1.1]">
+          <h1 className="mt-6 text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.15]">
             The All-in-One Platform for <span className={grad}>Modern IT Companies</span>
           </h1>
           <p className="mt-6 text-lg sm:text-xl text-slate-400 max-w-2xl mx-auto">
@@ -625,7 +625,7 @@ export default function Home() {
       </section>
 
       {/* SERVICES */}
-      <section id="services" className="px-6 py-24">
+      <section id="services" className="px-4 sm:px-6 py-16 sm:py-24 scroll-mt-16">
         <div className="max-w-6xl mx-auto">
           <div className="text-center max-w-2xl mx-auto">
             <p className="text-sm font-semibold text-blue-400 uppercase tracking-widest">Our Services</p>
@@ -673,7 +673,7 @@ export default function Home() {
 
       {/* AUTOMATION IMPACT */}
       <section className="px-6 pb-20">
-        <div className="max-w-6xl mx-auto rounded-3xl border border-white/10 bg-gradient-to-br from-blue-500/[0.07] to-purple-500/[0.07] p-8 sm:p-12">
+        <div className="max-w-6xl mx-auto rounded-3xl border border-white/10 bg-gradient-to-br from-blue-500/[0.07] to-purple-500/[0.07] p-6 sm:p-12">
           <div className="text-center max-w-2xl mx-auto">
             <p className="text-sm font-semibold text-purple-400 uppercase tracking-widest">Automation Impact</p>
             <h2 className="mt-3 text-3xl sm:text-4xl font-bold">How Automation Saves Your Time</h2>
@@ -694,7 +694,7 @@ export default function Home() {
 
       {/* WHY */}
       <section className="px-6 py-20">
-        <div className="max-w-6xl mx-auto rounded-3xl border border-white/10 bg-gradient-to-br from-blue-500/[0.07] to-purple-500/[0.07] p-8 sm:p-14">
+        <div className="max-w-6xl mx-auto rounded-3xl border border-white/10 bg-gradient-to-br from-blue-500/[0.07] to-purple-500/[0.07] p-6 sm:p-14">
           <div className="max-w-2xl">
             <p className="text-sm font-semibold text-purple-400 uppercase tracking-widest">Why {COMPANY}</p>
             <h2 className="mt-3 text-3xl sm:text-4xl font-bold">Less juggling. More getting things done.</h2>
@@ -714,7 +714,7 @@ export default function Home() {
       </section>
 
       {/* PORTALS */}
-      <section id="portals" className="px-6 py-20">
+      <section id="portals" className="px-4 sm:px-6 py-16 sm:py-20 scroll-mt-16">
         <div className="max-w-6xl mx-auto">
           <div className="text-center max-w-2xl mx-auto">
             <p className="text-sm font-semibold text-blue-400 uppercase tracking-widest">Portals</p>
@@ -747,7 +747,7 @@ export default function Home() {
       </section>
 
       {/* HOW IT WORKS */}
-      <section id="how-it-works" className="px-6 py-20">
+      <section id="how-it-works" className="px-4 sm:px-6 py-16 sm:py-20 scroll-mt-16">
         <div className="max-w-5xl mx-auto">
           <div className="text-center max-w-2xl mx-auto">
             <p className="text-sm font-semibold text-purple-400 uppercase tracking-widest">How it works</p>
@@ -767,7 +767,7 @@ export default function Home() {
       </section>
 
       {/* FAQ */}
-      <section id="faq" className="px-6 py-20">
+      <section id="faq" className="px-4 sm:px-6 py-16 sm:py-20 scroll-mt-16">
         <div className="max-w-3xl mx-auto">
           <div className="text-center">
             <p className="text-sm font-semibold text-blue-400 uppercase tracking-widest">FAQ</p>
@@ -789,7 +789,7 @@ export default function Home() {
 
       {/* CTA */}
       <section className="px-6 py-10">
-        <div className="relative max-w-5xl mx-auto rounded-3xl overflow-hidden border border-white/10 bg-gradient-to-r from-blue-600/30 to-purple-600/30 px-8 py-14 text-center">
+        <div className="relative max-w-5xl mx-auto rounded-3xl overflow-hidden border border-white/10 bg-gradient-to-r from-blue-600/30 to-purple-600/30 px-5 sm:px-8 py-12 sm:py-14 text-center">
           <div className="absolute -top-20 left-1/4 w-72 h-72 rounded-full bg-blue-500/30 blur-[100px]" />
           <div className="absolute -bottom-20 right-1/4 w-72 h-72 rounded-full bg-purple-500/30 blur-[100px]" />
           <div className="relative">
@@ -803,7 +803,7 @@ export default function Home() {
       </section>
 
       {/* CONTACT */}
-      <section id="contact" className="px-6 py-20">
+      <section id="contact" className="px-4 sm:px-6 py-16 sm:py-20 scroll-mt-16">
         <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-12">
           <div>
             <p className="text-sm font-semibold text-purple-400 uppercase tracking-widest">Contact</p>
@@ -824,7 +824,7 @@ export default function Home() {
             </div>
           </div>
 
-          <form onSubmit={handleInquiry} className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 space-y-5">
+          <form onSubmit={handleInquiry} className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 sm:p-8 space-y-5">
             <div>
               <label className="block text-sm text-slate-300 mb-2">Name</label>
               <input value={name} onChange={(e) => setName(e.target.value)} required className="w-full px-4 py-3 rounded-lg bg-[#030712] border border-white/10 focus:outline-none focus:border-blue-500" placeholder="Your name" />
@@ -851,7 +851,7 @@ export default function Home() {
             <span className={'text-base font-bold ' + grad}>{COMPANY}</span>
           </a>
           <span>&copy; {new Date().getFullYear()} {COMPANY}. All rights reserved.</span>
-          <div className="flex gap-6">
+          <div className="flex flex-wrap justify-center gap-x-6 gap-y-2">
             <a href="#" className="hover:text-white transition-colors">Privacy Policy</a>
             <a href="#" className="hover:text-white transition-colors">Terms of Service</a>
             <a href="#contact" className="hover:text-white transition-colors">Contact</a>

@@ -3,6 +3,9 @@ const nextConfig = {
   output: 'standalone',
   reactStrictMode: true,
   poweredByHeader: false,
+  async rewrites() {
+    return [{ source: '/api/:path*', destination: 'http://api:3000/:path*' }];
+  },
 };
 
 export default nextConfig;

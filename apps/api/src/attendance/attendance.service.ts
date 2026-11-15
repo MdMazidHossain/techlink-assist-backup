@@ -97,6 +97,27 @@ export class AttendanceService {
     if (data.allowEmployeeToViewLeaveBalance !== undefined) update.allowEmployeeToViewLeaveBalance = !!data.allowEmployeeToViewLeaveBalance;
     if (data.enableLeaveNotifications !== undefined) update.enableLeaveNotifications = !!data.enableLeaveNotifications;
     if (data.allowEmployeeToViewPayslip !== undefined) update.allowEmployeeToViewPayslip = !!data.allowEmployeeToViewPayslip;
+    if (data.enableLateDeduction !== undefined) update.enableLateDeduction = !!data.enableLateDeduction;
+    if (data.lateDeductionType !== undefined) {
+      const lt = String(data.lateDeductionType);
+      if (['PERCENT', 'DAYS', 'FIXED'].indexOf(lt) === -1) throw new BadRequestException('Late deduction type must be PERCENT, DAYS or FIXED');
+      update.lateDeductionType = lt;
+    }
+    if (data.lateDeductionAmount !== undefined) {
+      const amt = Number(data.lateDeductionAmount);
+      if (isNaN(amt) || amt < 0 || amt > 1000000) throw new BadRequestException('Late deduction amount must be 0 or more');
+      update.lateDeductionAmount = amt;
+    }
+    if (data.lateGraceMinutes !== undefined) {
+      const g = Number(data.lateGraceMinutes);
+      if (!Number.isInteger(g) || g < 0 || g > 600) throw new BadRequestException('Late grace must be 0 to 600 minutes');
+      update.lateGraceMinutes = g;
+    }
+    if (data.lateLimitPerMonth !== undefined) {
+      const l = Number(data.lateLimitPerMonth);
+      if (!Number.isInteger(l) || l < 0 || l > 31) throw new BadRequestException('Late limit must be 0 to 31');
+      update.lateLimitPerMonth = l;
+    }
     if (data.timezoneOffsetMinutes !== undefined) {
       const n = Number(data.timezoneOffsetMinutes);
       if (!Number.isInteger(n) || n < -720 || n > 840) throw new BadRequestException('Timezone offset must be between -720 and 840 minutes');

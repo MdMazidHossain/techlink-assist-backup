@@ -1,5 +1,6 @@
 'use client';
 import PayrollManager from '../../../components/PayrollManager';
+import PayslipEditor from '../../../components/PayslipEditor';
 
 export default function CompanyPayrollPage() {
   return (
@@ -9,6 +10,7 @@ export default function CompanyPayrollPage() {
         <p className="text-slate-400 text-sm mt-1">Set salaries, generate salary slips and email them to employees</p>
       </div>
       <PayrollManager />
+      <PayslipEditor />
     </div>
   );
 }

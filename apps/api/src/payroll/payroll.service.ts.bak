@@ -1,0 +1,304 @@
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { EmailService } from '../email/email.service';
+import { AttendanceService } from '../attendance/attendance.service';
+import { isValidMonth, ymd, toLocal } from '../attendance/attendance.utils';
+import { buildPayslipHtml } from './payslip.template';
+import { buildPayslipPdf } from './payslip.pdf';
+
+const ALLOWANCE_KEYS = ['houseRent', 'medical', 'transport', 'other'];
+const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
+
+function cleanAllowances(input: any): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (input && typeof input === 'object') {
+    for (const k of ALLOWANCE_KEYS) {
+      const v = Number(input[k]);
+      if (!isNaN(v) && v > 0) out[k] = round2(v);
+    }
+  }
+  return out;
+}
+
+function sumAllowances(a: any): number {
+  if (!a || typeof a !== 'object') return 0;
+  const values = Object.values(a) as any[];
+  return round2(values.reduce((s: number, v: any) => s + (Number(v) || 0), 0));
+}
+
+function csvCell(v: any): string {
+  const s = String(v === null || v === undefined ? '' : v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+@Injectable()
+export class PayrollService {
+  constructor(
+    private prisma: PrismaService,
+    private attendance: AttendanceService,
+    private email: EmailService,
+  ) {}
+
+  // ================= SALARY STRUCTURE =================
+  async getSalaryStructure(tenantId: string) {
+    return this.prisma.user.findMany({
+      where: { tenantId, status: 'ACTIVE', role: { not: 'SUPER_ADMIN' } },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        role: true,
+        baseSalary: true,
+        allowances: true,
+        overtimeRate: true,
+        designation: { select: { name: true } },
+      },
+      orderBy: { firstName: 'asc' },
+    });
+  }
+
+  async setSalary(tenantId: string, userId: string, data: any) {
+    const user = await this.prisma.user.findFirst({ where: { id: userId, tenantId } });
+    if (!user) throw new NotFoundException('Employee not found');
+
+    const base = Number(data && data.baseSalary);
+    if (isNaN(base) || base < 0) throw new BadRequestException('Base salary must be 0 or more');
+
+    const upd: any = { baseSalary: base, allowances: cleanAllowances(data ? data.allowances : null) };
+    if (data && data.overtimeRate !== undefined) {
+      const r = Number(data.overtimeRate);
+      if (isNaN(r) || r < 0) throw new BadRequestException('Overtime rate must be 0 or more');
+      upd.overtimeRate = r;
+    }
+
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: upd,
+      select: { id: true, baseSalary: true, allowances: true, overtimeRate: true },
+    });
+  }
+
+  // ================= GENERATE PAYROLL =================
+  async generate(tenantId: string, month: string) {
+    if (!isValidMonth(month)) throw new BadRequestException('Month must be in YYYY-MM format');
+
+    const settings = await this.attendance.getSettings(tenantId);
+    const currentMonth = ymd(toLocal(settings.timezoneOffsetMinutes)).slice(0, 7);
+    if (month > currentMonth) throw new BadRequestException('Cannot generate payroll for a future month');
+
+    const data = await this.attendance.getMonthData(tenantId, month);
+    const ids = data.users.map((u) => u.userId);
+
+    const salaryUsers = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, baseSalary: true, allowances: true, overtimeRate: true },
+    });
+    const salaryMap = new Map<string, any>();
+    salaryUsers.forEach((s) => salaryMap.set(s.id, s));
+
+    const existing = await this.prisma.payslip.findMany({ where: { tenantId, month } });
+    const existingMap = new Map<string, any>();
+    existing.forEach((p) => existingMap.set(p.userId, p));
+
+    let generated = 0;
+    let skipped = 0;
+
+    for (const u of data.users) {
+      const sal = salaryMap.get(u.userId);
+      const baseSalary = Number(sal && sal.baseSalary ? sal.baseSalary : 0);
+      if (baseSalary <= 0) {
+        skipped++;
+        continue;
+      }
+
+      const allowances = cleanAllowances(sal ? sal.allowances : null);
+      const totalAllowances = sumAllowances(allowances);
+      const s = u.summary;
+
+      const lateAbsentDays = settings.lateCountForAbsent > 0 ? Math.floor(s.late / settings.lateCountForAbsent) : 0;
+      const deductDays = s.absent + s.unpaidLeave + lateAbsentDays;
+      const perDay = u.totalWorkingDays > 0 ? baseSalary / u.totalWorkingDays : 0;
+      const deduction = Math.min(baseSalary, round2(perDay * deductDays));
+
+      const userRate = Number(sal && sal.overtimeRate ? sal.overtimeRate : 0);
+      const overtimeRate = userRate > 0 ? userRate : Number(settings.defaultOvertimeRate || 0);
+
+      const prev = existingMap.get(u.userId);
+      const bonus = Number(prev && prev.bonus ? prev.bonus : 0);
+      const overtimeHours = Number(prev && prev.overtimeHours ? prev.overtimeHours : 0);
+      const overtimePay = round2(overtimeHours * overtimeRate);
+      const netPay = round2(baseSalary + totalAllowances + overtimePay + bonus - deduction);
+
+      const fields = {
+        userName: u.name,
+        userEmail: u.email,
+        designation: u.designation || null,
+        baseSalary,
+        allowances,
+        totalAllowances,
+        totalWorkingDays: u.totalWorkingDays,
+        presentDays: s.present,
+        lateDays: s.late,
+        leaveDays: s.onLeave,
+        unpaidLeaveDays: s.unpaidLeave,
+        absentDays: s.absent,
+        lateAbsentDays,
+        deduction,
+        overtimeRate,
+        overtimePay,
+        netPay,
+      };
+
+      await this.prisma.payslip.upsert({
+        where: { userId_month: { userId: u.userId, month } },
+        update: fields,
+        create: { tenantId, userId: u.userId, month, bonus: 0, overtimeHours: 0, ...fields },
+      });
+      generated++;
+    }
+
+    return { month, generated, skipped };
+  }
+
+  async list(tenantId: string, month?: string) {
+    const where: any = { tenantId };
+    if (month) {
+      if (!isValidMonth(month)) throw new BadRequestException('Month must be in YYYY-MM format');
+      where.month = month;
+    }
+    return this.prisma.payslip.findMany({ where, orderBy: [{ month: 'desc' }, { userName: 'asc' }] });
+  }
+
+  async myPayslips(tenantId: string, user: any) {
+    await this.assertCanViewOwn(user);
+    const userId: string = user.userId;
+    return this.prisma.payslip.findMany({
+      where: { tenantId, userId },
+      orderBy: { month: 'desc' },
+    });
+  }
+
+  async setBonus(tenantId: string, id: string, bonusValue: any) {
+    const slip = await this.prisma.payslip.findFirst({ where: { id, tenantId } });
+    if (!slip) throw new NotFoundException('Salary slip not found');
+    const bonus = Number(bonusValue);
+    if (isNaN(bonus) || bonus < 0) throw new BadRequestException('Bonus must be 0 or more');
+    const netPay = round2(slip.baseSalary + slip.totalAllowances + slip.overtimePay + bonus - slip.deduction);
+    return this.prisma.payslip.update({ where: { id }, data: { bonus, netPay } });
+  }
+
+  async setOvertime(tenantId: string, id: string, hoursValue: any) {
+    const slip = await this.prisma.payslip.findFirst({ where: { id, tenantId } });
+    if (!slip) throw new NotFoundException('Salary slip not found');
+    const hours = Number(hoursValue);
+    if (isNaN(hours) || hours < 0 || hours > 744) throw new BadRequestException('Overtime hours must be between 0 and 744');
+    const overtimePay = round2(hours * slip.overtimeRate);
+    const netPay = round2(slip.baseSalary + slip.totalAllowances + overtimePay + slip.bonus - slip.deduction);
+    return this.prisma.payslip.update({ where: { id }, data: { overtimeHours: hours, overtimePay, netPay } });
+  }
+
+  // ================= HR SHEET (CSV, opens in Excel) =================
+  async exportCsv(tenantId: string, month: string) {
+    await this.generate(tenantId, month);
+    const slips = await this.prisma.payslip.findMany({ where: { tenantId, month }, orderBy: { userName: 'asc' } });
+
+    const header = [
+      'Month', 'Employee', 'Email', 'Designation', 'Working Days', 'Present Days', 'Late Days',
+      'Paid Leave Days', 'Unpaid Leave Days', 'Absent Days', 'Late Counted As Absent',
+      'Base Salary', 'Allowances', 'Overtime Hours', 'Overtime Rate', 'Overtime Pay',
+      'Bonus', 'Deduction', 'Net Pay',
+    ];
+    const lines: string[] = [header.map(csvCell).join(',')];
+    slips.forEach((s) => {
+      lines.push([
+        s.month, s.userName, s.userEmail, s.designation || '', s.totalWorkingDays, s.presentDays, s.lateDays,
+        s.leaveDays, s.unpaidLeaveDays, s.absentDays, s.lateAbsentDays,
+        s.baseSalary, s.totalAllowances, s.overtimeHours, s.overtimeRate, s.overtimePay,
+        s.bonus, s.deduction, s.netPay,
+      ].map(csvCell).join(','));
+    });
+    return '\uFEFF' + lines.join('\r\n');
+  }
+
+  // An employee may open his/her own salary slips only when the company allows it AND the employee has VIEW_PAYSLIP
+  private async assertCanViewOwn(user: any) {
+    if (user.role === 'COMPANY_ADMIN' || user.role === 'SUPER_ADMIN') return;
+    if (await this.canManage(user)) return;
+    const settings = await this.prisma.attendanceSetting.findUnique({ where: { tenantId: user.tenantId } });
+    if (settings && settings.allowEmployeeToViewPayslip === false) {
+      throw new ForbiddenException('Payslip viewing is turned off by your Company Admin');
+    }
+    const u = await this.prisma.user.findUnique({ where: { id: user.userId }, select: { permissions: true } });
+    const perms: any[] = u && Array.isArray(u.permissions) ? (u.permissions as any[]) : [];
+    if (perms.indexOf('VIEW_PAYSLIP') === -1) {
+      throw new ForbiddenException('You do not have permission to view payslips');
+    }
+  }
+
+  // ================= ACCESS + HTML / PDF =================
+  private async canManage(user: any): Promise<boolean> {
+    if (user.role === 'COMPANY_ADMIN' || user.role === 'SUPER_ADMIN') return true;
+    const u = await this.prisma.user.findUnique({ where: { id: user.userId }, select: { permissions: true } });
+    const perms: any[] = u && Array.isArray(u.permissions) ? (u.permissions as any[]) : [];
+    return perms.includes('MANAGE_PAYROLL');
+  }
+
+  private async getAllowedSlip(tenantId: string, id: string, user: any) {
+    const slip = await this.prisma.payslip.findFirst({ where: { id, tenantId } });
+    if (!slip) throw new NotFoundException('Salary slip not found');
+    if (slip.userId === user.userId && !(await this.canManage(user))) await this.assertCanViewOwn(user);
+    if (slip.userId !== user.userId) {
+      const ok = await this.canManage(user);
+      if (!ok) throw new ForbiddenException('You can only view your own salary slip');
+    }
+    return slip;
+  }
+
+  private async companyName(tenantId: string): Promise<string> {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } });
+    return tenant ? tenant.name : 'Company';
+  }
+
+  async getSlipHtml(tenantId: string, id: string, user: any) {
+    const slip = await this.getAllowedSlip(tenantId, id, user);
+    const html = buildPayslipHtml(slip, await this.companyName(tenantId), true);
+    return { html, filename: 'salary-slip-' + slip.month + '.html' };
+  }
+
+  async getSlipPdf(tenantId: string, id: string, user: any) {
+    const slip = await this.getAllowedSlip(tenantId, id, user);
+    const pdf = await buildPayslipPdf(slip, await this.companyName(tenantId));
+    return { pdf, filename: 'salary-slip-' + slip.month + '.pdf' };
+  }
+
+  // ================= EMAIL =================
+  async sendEmails(tenantId: string, month?: string, payslipId?: string) {
+    if (!process.env.SMTP_HOST) {
+      return { smtpConfigured: false, attempted: 0 };
+    }
+
+    const where: any = { tenantId };
+    if (payslipId) {
+      where.id = payslipId;
+    } else {
+      if (!month || !isValidMonth(month)) throw new BadRequestException('Month must be in YYYY-MM format');
+      where.month = month;
+    }
+
+    const slips = await this.prisma.payslip.findMany({ where });
+    if (payslipId && slips.length === 0) throw new NotFoundException('Salary slip not found');
+
+    const companyName = await this.companyName(tenantId);
+
+    let attempted = 0;
+    for (const slip of slips) {
+      if (!slip.userEmail) continue;
+      const html = buildPayslipHtml(slip, companyName, false);
+      await this.email.sendEmail(slip.userEmail, '[ITSM Pro] Salary Slip - ' + slip.month, html);
+      await this.prisma.payslip.update({ where: { id: slip.id }, data: { emailSentAt: new Date() } });
+      attempted++;
+    }
+    return { smtpConfigured: true, attempted };
+  }
+}

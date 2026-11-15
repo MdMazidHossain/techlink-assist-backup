@@ -116,10 +116,15 @@ export class PayrollService {
       const totalAllowances = sumAllowances(allowances);
       const s = u.summary;
 
-      const lateAbsentDays = settings.lateCountForAbsent > 0 ? Math.floor(s.late / settings.lateCountForAbsent) : 0;
+      const lateRuleOn = (settings as any).enableLateDeduction === true;
+      const lateAbsentDays = !lateRuleOn && settings.lateCountForAbsent > 0 ? Math.floor(s.late / settings.lateCountForAbsent) : 0;
       const deductDays = s.absent + s.unpaidLeave + lateAbsentDays;
       const perDay = u.totalWorkingDays > 0 ? baseSalary / u.totalWorkingDays : 0;
-      const deduction = Math.min(baseSalary, round2(perDay * deductDays));
+      const absentDeduction = round2(perDay * deductDays);
+      const lateDeduction = lateRuleOn ? this.calcLateDeduction(settings as any, u, perDay) : 0;
+      const prevSlip = existingMap.get(u.userId);
+      const otherDeduction = Number(prevSlip && prevSlip.otherDeduction ? prevSlip.otherDeduction : 0);
+      const deduction = Math.min(baseSalary, round2(absentDeduction + lateDeduction + otherDeduction));
 
       const userRate = Number(sal && sal.overtimeRate ? sal.overtimeRate : 0);
       const overtimeRate = userRate > 0 ? userRate : Number(settings.defaultOvertimeRate || 0);
@@ -152,13 +157,41 @@ export class PayrollService {
 
       await this.prisma.payslip.upsert({
         where: { userId_month: { userId: u.userId, month } },
-        update: fields,
-        create: { tenantId, userId: u.userId, month, bonus: 0, overtimeHours: 0, ...fields },
+        update: { ...fields, lateDeduction, otherDeduction },
+        create: { tenantId, userId: u.userId, month, bonus: 0, overtimeHours: 0, ...fields, lateDeduction, otherDeduction },
       });
       generated++;
     }
 
     return { month, generated, skipped };
+  }
+
+  // Late deduction rule, taken from Attendance Settings
+  private calcLateDeduction(settings: any, u: any, perDay: number): number {
+    const amount = Number(settings.lateDeductionAmount || 0);
+    if (!(amount > 0)) return 0;
+    const grace = Number(settings.lateGraceMinutes || 0);
+    const freeLates = Number(settings.lateLimitPerMonth || 0);
+    const lateDays = (u.days || []).filter((d: any) => d.status === 'LATE' && (d.edited || Number(d.lateMinutes || 0) > grace)).length;
+    const chargeable = Math.max(0, lateDays - freeLates);
+    if (chargeable === 0) return 0;
+    const type = String(settings.lateDeductionType || 'PERCENT');
+    let perLate = 0;
+    if (type === 'DAYS') perLate = perDay * amount;
+    else if (type === 'FIXED') perLate = amount;
+    else perLate = perDay * (amount / 100);
+    return round2(perLate * chargeable);
+  }
+
+  // Manual extra deduction typed by the admin on one salary slip (kept when payroll is generated again)
+  async setOtherDeduction(tenantId: string, id: string, value: any) {
+    const slip: any = await this.prisma.payslip.findFirst({ where: { id, tenantId } });
+    if (!slip) throw new NotFoundException('Salary slip not found');
+    const other = Number(value);
+    if (isNaN(other) || other < 0) throw new BadRequestException('Deduction must be 0 or more');
+    const deduction = Math.max(0, round2(slip.deduction - Number(slip.otherDeduction || 0) + other));
+    const netPay = round2(slip.baseSalary + slip.totalAllowances + slip.overtimePay + slip.bonus - deduction);
+    return this.prisma.payslip.update({ where: { id }, data: { otherDeduction: other, deduction, netPay } as any });
   }
 
   async list(tenantId: string, month?: string) {

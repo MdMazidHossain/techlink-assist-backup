@@ -5,6 +5,7 @@ import ProfileContent from '../../../components/ProfileContent';
 import BillingPanel from '../../../components/BillingPanel';
 import AttendanceSettings from '../../../components/AttendanceSettings';
 import ShiftManager from '../../../components/ShiftManager';
+import LateDeductionSettings from '../../../components/LateDeductionSettings';
 import LanguageSettings from '../../../components/LanguageSettings';
 import { useLang } from '../../../lib/i18n';
 
@@ -50,6 +51,7 @@ export default function SettingsPage() {
             <h3 className="text-xl font-semibold mb-1">{t('settings.attendance.rules')}</h3>
             <p className="text-sm text-slate-400 mb-4 max-w-3xl">{t('settings.attendance.rulesHint')}</p>
             <AttendanceSettings />
+            <LateDeductionSettings />
           </div>
           <div>
             <h3 className="text-xl font-semibold mb-4">{t('settings.attendance.shifts')}</h3>

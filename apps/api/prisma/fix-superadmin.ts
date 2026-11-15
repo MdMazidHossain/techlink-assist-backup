@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+﻿import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
@@ -30,6 +30,7 @@ async function main() {
   const superAdmin = await prisma.user.create({
     data: {
       tenantId: platformTenant.id,
+      passwordHash,
       email: 'superadmin@itsmpro.com',
       passwordHash,
       firstName: 'Platform',
@@ -39,7 +40,7 @@ async function main() {
     },
   });
 
-  console.log('✅ Super Admin created:');
+  console.log('âœ… Super Admin created:');
   console.log('   Email: superadmin@itsmpro.com');
   console.log('   Password: Super@123');
   console.log('   Role:', superAdmin.role);
@@ -49,9 +50,10 @@ async function main() {
   const allUsers = await prisma.user.findMany({
     select: { email: true, role: true, tenant: { select: { name: true } } },
   });
-  console.log('\n📋 All Users:');
-  allUsers.forEach((u) => console.log(`  ${u.email} → ${u.role} (${u.tenant.name})`));
+  console.log('\nðŸ“‹ All Users:');
+  allUsers.forEach((u) => console.log(`  ${u.email} â†’ ${u.role} (${u.tenant.name})`));
 }
 
 main().catch(console.error).finally(() => prisma.$disconnect());
+
 
