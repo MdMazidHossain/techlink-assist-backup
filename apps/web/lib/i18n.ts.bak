@@ -7,6 +7,17 @@ const KEY = 'lang';
 const EVENT = 'lang-change';
 
 const en: Record<string, string> = {
+  'nav.recruitment': 'Careers & Recruitment',
+  'sa.dashboard': 'Platform Dashboard',
+  'sa.companies': 'Companies',
+  'sa.plans': 'Subscription Plans',
+  'sa.users': 'All Users',
+  'sa.revenue': 'Revenue',
+  'sa.support': 'Support Tickets',
+  'sa.settings': 'Platform Settings',
+  'sa.owner': 'Platform Owner',
+  'nav.leavePolicy': 'Leave Policy',
+  'nav.leaveBalance': 'Leave Balance',
   'nav.dashboard': 'Dashboard',
   'nav.myDashboard': 'My Dashboard',
   'nav.employees': 'Employees',
@@ -106,6 +117,17 @@ const en: Record<string, string> = {
 };
 
 const bn: Record<string, string> = {
+  'nav.recruitment': 'নিয়োগ ও ক্যারিয়ার',
+  'sa.dashboard': 'প্ল্যাটফর্ম ড্যাশবোর্ড',
+  'sa.companies': 'কোম্পানি',
+  'sa.plans': 'সাবস্ক্রিপশন প্ল্যান',
+  'sa.users': 'সব ব্যবহারকারী',
+  'sa.revenue': 'আয়',
+  'sa.support': 'সাপোর্ট টিকেট',
+  'sa.settings': 'প্ল্যাটফর্ম সেটিংস',
+  'sa.owner': 'প্ল্যাটফর্ম মালিক',
+  'nav.leavePolicy': 'ছুটির নীতি',
+  'nav.leaveBalance': 'ছুটির ব্যালেন্স',
   'nav.dashboard': 'ড্যাশবোর্ড',
   'nav.myDashboard': 'আমার ড্যাশবোর্ড',
   'nav.employees': 'কর্মচারী',

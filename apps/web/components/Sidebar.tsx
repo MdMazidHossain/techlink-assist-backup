@@ -7,10 +7,11 @@ import { useLang } from '../lib/i18n';
 const LINKS = [
   { href: '/company', icon: '📊', key: 'nav.dashboard' },
   { href: '/company/employees', icon: '👥', key: 'nav.employees' },
+  { href: '/company/recruitment', icon: '💼', key: 'nav.recruitment', label: 'Careers & Recruitment' },
   { href: '/company/email', icon: '📧', key: 'nav.emailCampaigns' },
   { href: '/company/leave', icon: '🏖️', key: 'nav.leaveApprovals' },
-  { href: '/company/leave-policy', icon: '\u{1F4CB}', key: 'nav.leavePolicy' },
-  { href: '/company/leave-balance', icon: '\u{1F4CA}', key: 'nav.leaveBalance' },
+  { href: '/company/leave-policy', icon: '📋', key: 'nav.leavePolicy' },
+  { href: '/company/leave-balance', icon: '📊', key: 'nav.leaveBalance' },
   { href: '/company/attendance', icon: '⏰', key: 'nav.attendance' },
   { href: '/company/payroll', icon: '💵', key: 'nav.payroll' },
   { href: '/company/organization', icon: '🏢', key: 'nav.organization' },

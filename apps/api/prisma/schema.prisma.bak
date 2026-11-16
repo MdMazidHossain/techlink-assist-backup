@@ -2,6 +2,7 @@ generator client {
   provider      = "prisma-client-js"
   binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
@@ -175,6 +176,9 @@ model Tenant {
   shifts            Shift[]
   employeeSchedules EmployeeSchedule[]
   payslips          Payslip[]
+
+  jobCirculars      JobCircular[]
+  interviewTemplate InterviewEmailTemplate?
 
   @@index([subdomain])
 }
@@ -821,11 +825,15 @@ model InventoryRequest {
 }
 
 model AttendanceSetting {
-  enableLateDeduction Boolean @default(false)
-  lateDeductionType   String  @default("PERCENT")
-  lateDeductionAmount Float   @default(0)
-  lateGraceMinutes    Int     @default(0)
-  lateLimitPerMonth   Int     @default(0)
+  enableLateDeduction             Boolean  @default(false)
+  lateDeductionType               String   @default("PERCENT")
+  lateDeductionAmount             Float    @default(0)
+  lateGraceMinutes                Int      @default(0)
+  lateLimitPerMonth               Int      @default(0)
+  enableAbsenceDeduction          Boolean  @default(true)
+  forgiveMissedCheckIn            Boolean  @default(false)
+  enableHalfDay                   Boolean  @default(false)
+  halfDayHourThreshold            Float    @default(4)
   id                              String   @id @default(uuid())
   tenantId                        String   @unique
   tenant                          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -876,6 +884,8 @@ model Holiday {
 
 model Payslip {
   lateDeduction    Float     @default(0)
+  halfDays         Int       @default(0)
+  halfDayDeduction Float     @default(0)
   otherDeduction   Float     @default(0)
   id               String    @id @default(uuid())
   tenantId         String
@@ -1002,4 +1012,61 @@ model LeaveBalance {
   @@unique([userId, leavePolicyId, year])
   @@index([tenantId, year])
   @@index([userId])
+}
+
+enum ApplicantStatus {
+  PENDING
+  SHORTLISTED
+  REJECTED
+  INTERVIEWED
+  HIRED
+}
+
+model JobCircular {
+  id           String      @id @default(uuid())
+  tenantId     String
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title        String
+  description  String
+  requirements String
+  salaryRange  String?
+  deadline     DateTime
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  applicants   Applicant[]
+
+  @@index([tenantId])
+}
+
+model Applicant {
+  id                String          @id @default(uuid())
+  jobCircularId     String
+  jobCircular       JobCircular     @relation(fields: [jobCircularId], references: [id], onDelete: Cascade)
+  name              String
+  email             String
+  phone             String
+  cvUrl             String
+  matchScore        Int?
+  status            ApplicantStatus @default(PENDING)
+  interviewDate     DateTime?
+  interviewTime     String?
+  interviewMode     String?
+  interviewLocation String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([jobCircularId, email])
+  @@index([jobCircularId])
+  @@index([status])
+}
+
+model InterviewEmailTemplate {
+  id        String   @id @default(uuid())
+  tenantId  String   @unique
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subject   String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

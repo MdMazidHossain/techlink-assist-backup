@@ -7,6 +7,7 @@ const KEY = 'lang';
 const EVENT = 'lang-change';
 
 const en: Record<string, string> = {
+  'nav.recruitment': 'Careers & Recruitment',
   'sa.dashboard': 'Platform Dashboard',
   'sa.companies': 'Companies',
   'sa.plans': 'Subscription Plans',
@@ -116,6 +117,7 @@ const en: Record<string, string> = {
 };
 
 const bn: Record<string, string> = {
+  'nav.recruitment': 'নিয়োগ ও ক্যারিয়ার',
   'sa.dashboard': 'প্ল্যাটফর্ম ড্যাশবোর্ড',
   'sa.companies': 'কোম্পানি',
   'sa.plans': 'সাবস্ক্রিপশন প্ল্যান',
