@@ -5,6 +5,11 @@ export default function TechnicianDashboard() {
   const [user, setUser] = useState<any>(null);
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const iv = setInterval(() => { if (!document.hidden) setTick((n) => n + 1); }, 30000);
+    return () => clearInterval(iv);
+  }, []);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -20,9 +25,9 @@ export default function TechnicianDashboard() {
       if (prof.user.role === 'EMPLOYEE') window.location.href = '/employee';
       if (prof.user.role === 'SUPER_ADMIN') window.location.href = '/superadmin';
       setStats(statsData);
-    }).catch(() => { localStorage.removeItem('token'); window.location.href = '/login'; })
+    }).catch(() => { if (tick === 0) { localStorage.removeItem('token'); window.location.href = '/login'; } })
       .finally(() => setLoading(false));
-  }, []);
+  }, [tick]);
 
   const formatMinutes = (mins: number) => {
     if (!mins || mins === 0) return '0 min';
@@ -45,15 +50,15 @@ export default function TechnicianDashboard() {
   const maxTrendValue = Math.max(...stats.weeklyTrend.map((d: any) => Math.max(d.created, d.resolved)), 1);
 
   return (
-    <div className="p-8">
+    <div className="p-4 md:p-8">
       {/* Header */}
       <div className="mb-8">
-        <h2 className="text-3xl font-bold">Technician Dashboard</h2>
+        <h2 className="text-2xl md:text-3xl font-bold">Technician Dashboard</h2>
         <p className="text-slate-400 mt-1">Welcome back, {user?.email}</p>
       </div>
 
       {/* Top Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
         <div className="bg-gradient-to-br from-blue-600 to-blue-700 rounded-xl p-6 shadow-lg">
           <p className="text-blue-100 text-sm">Total Assigned</p>
           <p className="text-4xl font-bold mt-2">{stats.total}</p>

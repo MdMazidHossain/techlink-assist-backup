@@ -821,6 +821,11 @@ model InventoryRequest {
 }
 
 model AttendanceSetting {
+  enableLateDeduction Boolean @default(false)
+  lateDeductionType   String  @default("PERCENT")
+  lateDeductionAmount Float   @default(0)
+  lateGraceMinutes    Int     @default(0)
+  lateLimitPerMonth   Int     @default(0)
   id                              String   @id @default(uuid())
   tenantId                        String   @unique
   tenant                          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -870,6 +875,8 @@ model Holiday {
 }
 
 model Payslip {
+  lateDeduction    Float     @default(0)
+  otherDeduction   Float     @default(0)
   id               String    @id @default(uuid())
   tenantId         String
   tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)

@@ -74,7 +74,15 @@ export function buildPayslipPdf(slip: any, companyName: string): Promise<Buffer>
     row('Gross', money(gross), true);
 
     section('Deductions');
-    row('Absence / late deduction (' + effectiveAbsent + ' day(s))', money(slip.deduction));
+    const lateDed = Number(slip.lateDeduction || 0);
+    const halfDed = Number(slip.halfDayDeduction || 0);
+    const otherDed = Number(slip.otherDeduction || 0);
+    const absenceDed = Math.max(0, Number(slip.deduction || 0) - lateDed - halfDed - otherDed);
+    row('Absence / unpaid leave deduction (' + effectiveAbsent + ' day(s))', money(absenceDed));
+    if (lateDed > 0) row('Late deduction', money(lateDed));
+    if (halfDed > 0) row('Half-day deduction (' + (slip.halfDays || 0) + ' half day(s))', money(halfDed));
+    if (otherDed > 0) row('Other deduction', money(otherDed));
+    row('Total deduction', money(slip.deduction), true);
 
     section('Attendance summary');
     row('Present', String(slip.presentDays || 0));
@@ -83,6 +91,7 @@ export function buildPayslipPdf(slip: any, companyName: string): Promise<Buffer>
     row('Unpaid leave', String(slip.unpaidLeaveDays || 0));
     row('Absent', String(slip.absentDays || 0));
     row('Late counted as absent', String(slip.lateAbsentDays || 0));
+    row('Half days', String(slip.halfDays || 0));
 
     doc.moveDown(0.8);
     const boxY = doc.y;

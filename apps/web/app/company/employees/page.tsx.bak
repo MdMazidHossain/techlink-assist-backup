@@ -1,0 +1,401 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import PermissionsEditor from '../../../components/PermissionsEditor';
+
+const ROLES = [
+  { value: 'EMPLOYEE', label: 'Employee' },
+  { value: 'TECHNICIAN', label: 'Technician' },
+  { value: 'COMPANY_ADMIN', label: 'Company Admin' },
+];
+
+const DEFAULT_PERMISSIONS = [
+  'create_ticket', 'view_own_tickets', 'view_own_assets', 'use_troubleshooting', 'request_service',
+  'view_kb', 'request_leave', 'view_inventory', 'view_organization', 'contact_support', 'VIEW_PAYSLIP',
+];
+
+const INPUT = 'w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg';
+
+function errText(body: any, fallback: string) {
+  if (!body) return fallback;
+  if (Array.isArray(body.message)) return body.message.join(', ');
+  return body.message || fallback;
+}
+
+export default function EmployeesPage() {
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [designations, setDesignations] = useState<any[]>([]);
+  const [branches, setBranches] = useState<any[]>([]);
+  const [allPermissions, setAllPermissions] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [editingUser, setEditingUser] = useState<any>(null);
+  const [formData, setFormData] = useState({
+    firstName: '', lastName: '', email: '', password: '', role: 'EMPLOYEE',
+    departmentId: '', designationId: '', branchId: '', managerId: '',
+  });
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [quickCreate, setQuickCreate] = useState<'designation' | 'branch' | null>(null);
+  const [quickName, setQuickName] = useState('');
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const getToken = () => localStorage.getItem('token');
+
+  const fetchData = async () => {
+    const token = getToken();
+    if (!token) { window.location.href = '/login'; return; }
+    const headers = { Authorization: `Bearer ${token}` };
+
+    try {
+      const [uRes, dRes, desRes, bRes, pRes] = await Promise.all([
+        fetch('/api/users', { headers }).then((r) => r.json()),
+        fetch('/api/organization/departments', { headers }).then((r) => r.json()),
+        fetch('/api/organization/designations', { headers }).then((r) => r.json()),
+        fetch('/api/organization/branches', { headers }).then((r) => r.json()),
+        fetch('/api/users/permissions-list', { headers }).then((r) => r.json()),
+      ]);
+      setEmployees(Array.isArray(uRes) ? uRes : []);
+      setDepartments(Array.isArray(dRes) ? dRes : []);
+      setDesignations(Array.isArray(desRes) ? desRes : []);
+      setBranches(Array.isArray(bRes) ? bRes : []);
+      setAllPermissions(Array.isArray(pRes) ? pRes : []);
+    } catch (err) {
+      console.error(err);
+      setEmployees([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { fetchData(); }, []);
+
+  const scrollToForm = () => {
+    setTimeout(() => { if (formRef.current) formRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
+  };
+
+  const openCreate = () => {
+    setEditingUser(null);
+    setFormData({ firstName: '', lastName: '', email: '', password: '', role: 'EMPLOYEE', departmentId: '', designationId: '', branchId: '', managerId: '' });
+    setPermissions([...DEFAULT_PERMISSIONS]);
+    setShowForm(true);
+    setErrorMsg(''); setSuccessMsg('');
+    scrollToForm();
+  };
+
+  const openEdit = (user: any) => {
+    setEditingUser(user);
+    setFormData({
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      password: '',
+      role: user.role,
+      departmentId: user.departmentId || '',
+      designationId: user.designationId || '',
+      branchId: user.branchId || '',
+      managerId: user.managerId || '',
+    });
+    setPermissions(Array.isArray(user.permissions) ? user.permissions : []);
+    setShowForm(true);
+    setErrorMsg(''); setSuccessMsg('');
+    scrollToForm();
+  };
+
+  const handleQuickCreate = async () => {
+    if (!quickName.trim() || !quickCreate) return;
+    const token = getToken();
+    const endpoint = quickCreate === 'designation' ? 'designations' : 'branches';
+
+    try {
+      const res = await fetch(`/api/organization/${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: quickName }),
+      });
+
+      if (res.ok) {
+        setQuickName('');
+        setQuickCreate(null);
+        await fetchData();
+        setSuccessMsg(`${quickCreate} created!`);
+      }
+    } catch (err) {
+      setErrorMsg('Failed to create');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(''); setSuccessMsg('');
+    const token = getToken();
+
+    if (!editingUser && (!formData.email || !formData.email.includes('@'))) {
+      setErrorMsg('Please enter a valid email');
+      return;
+    }
+
+    const url = editingUser ? `/api/users/${editingUser.id}` : '/api/users';
+    const method = editingUser ? 'PATCH' : 'POST';
+
+    const body: any = {
+      firstName: formData.firstName,
+      lastName: formData.lastName,
+      role: formData.role,
+      permissions: formData.role === 'COMPANY_ADMIN' ? [] : permissions,
+      departmentId: formData.departmentId || null,
+      designationId: formData.designationId || null,
+      branchId: formData.branchId || null,
+      managerId: formData.managerId || null,
+    };
+
+    if (!editingUser) {
+      body.email = formData.email.trim();
+      body.password = formData.password;
+    }
+    if (formData.password) body.password = formData.password;
+
+    setSaving(true);
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+
+      if (res.ok) {
+        setSuccessMsg(editingUser ? 'Employee updated!' : 'Employee created!');
+        setShowForm(false);
+        fetchData();
+      } else {
+        let err: any = null;
+        try { err = await res.json(); } catch (ex) { err = null; }
+        setErrorMsg(errText(err, 'Failed'));
+      }
+    } catch (ex) {
+      setErrorMsg('Could not reach the server');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteUser = async (id: string) => {
+    if (!confirm('Delete this employee?')) return;
+    setErrorMsg(''); setSuccessMsg('');
+    const token = getToken();
+    try {
+      const res = await fetch(`/api/users/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) {
+        let err: any = null;
+        try { err = await res.json(); } catch (ex) { err = null; }
+        setErrorMsg(errText(err, 'Failed to delete'));
+      } else {
+        setSuccessMsg('Employee deleted');
+      }
+    } catch (ex) {
+      setErrorMsg('Could not reach the server');
+    }
+    fetchData();
+  };
+
+  const getRoleBadge = (role: string) => {
+    if (role === 'TECHNICIAN') return 'bg-purple-500/20 text-purple-400';
+    if (role === 'COMPANY_ADMIN') return 'bg-orange-500/20 text-orange-400';
+    return 'bg-blue-500/20 text-blue-400';
+  };
+
+  const getStatusBadge = (s: string) => {
+    if (s === 'ACTIVE') return 'bg-green-500/20 text-green-400';
+    if (s === 'SUSPENDED') return 'bg-red-500/20 text-red-400';
+    return 'bg-slate-500/20 text-slate-400';
+  };
+
+  const validKeys = allPermissions.map((p: any) => p.key);
+  const permCount = (emp: any) =>
+    Array.isArray(emp.permissions) ? emp.permissions.filter((k: string) => validKeys.includes(k)).length : 0;
+
+  return (
+    <div className="p-4 md:p-8">
+      <div className="flex justify-between items-center mb-6">
+        <div>
+          <h2 className="text-2xl md:text-3xl font-bold">Employees</h2>
+          <p className="text-slate-400 text-sm mt-1">Manage team members and their access</p>
+        </div>
+        <button onClick={openCreate} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold text-sm">+ Add Employee</button>
+      </div>
+
+      {errorMsg && <div className="bg-red-500/20 border border-red-500 text-red-400 p-3 rounded-lg mb-4 text-sm">{errorMsg}</div>}
+      {successMsg && <div className="bg-green-500/20 border border-green-500 text-green-400 p-3 rounded-lg mb-4 text-sm">{successMsg}</div>}
+
+      {showForm && (
+        <form ref={formRef} onSubmit={handleSubmit} className="bg-slate-800 border border-slate-700 rounded-xl p-4 md:p-6 mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h3 className="text-lg font-semibold">{editingUser ? 'Edit Employee' : 'Add New Employee'}</h3>
+            {editingUser && <span className="text-xs text-slate-400">{editingUser.email}</span>}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+            <div>
+              <label className="block text-sm font-medium mb-2">First Name *</label>
+              <input type="text" value={formData.firstName} onChange={(e) => setFormData({ ...formData, firstName: e.target.value })} required className={INPUT} />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-2">Last Name *</label>
+              <input type="text" value={formData.lastName} onChange={(e) => setFormData({ ...formData, lastName: e.target.value })} required className={INPUT} />
+            </div>
+            {!editingUser && (
+              <>
+                <div>
+                  <label className="block text-sm font-medium mb-2">Email * (any email allowed)</label>
+                  <input
+                    type="email"
+                    placeholder="e.g. gmail@gmail.com or name@company.com"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    required
+                    className={INPUT}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-2">Password *</label>
+                  <input type="password" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} required minLength={8} className={INPUT} />
+                </div>
+              </>
+            )}
+            {editingUser && (
+              <div className="md:col-span-2">
+                <label className="block text-sm font-medium mb-2">New Password (optional)</label>
+                <input type="password" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} minLength={8} className={INPUT} />
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
+            <div>
+              <label className="block text-sm font-medium mb-2">Role *</label>
+              <select value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value })} className={INPUT}>
+                {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-2">Department</label>
+              <select value={formData.departmentId} onChange={(e) => setFormData({ ...formData, departmentId: e.target.value })} className={INPUT}>
+                <option value="">-- Select Department --</option>
+                {departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-2 flex items-center gap-2">
+                Designation
+                <button type="button" onClick={() => setQuickCreate('designation')} className="text-xs text-blue-400 hover:text-blue-300">+ Quick Add</button>
+              </label>
+              <select value={formData.designationId} onChange={(e) => setFormData({ ...formData, designationId: e.target.value })} className={INPUT}>
+                <option value="">-- Select Designation --</option>
+                {designations.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-2 flex items-center gap-2">
+                Branch
+                <button type="button" onClick={() => setQuickCreate('branch')} className="text-xs text-blue-400 hover:text-blue-300">+ Quick Add</button>
+              </label>
+              <select value={formData.branchId} onChange={(e) => setFormData({ ...formData, branchId: e.target.value })} className={INPUT}>
+                <option value="">-- Select Branch --</option>
+                {branches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {formData.role === 'COMPANY_ADMIN' ? (
+            <div className="bg-slate-900 border border-slate-700 rounded-xl p-4 mb-5 flex items-start gap-3">
+              <span className="text-2xl">{'\u{1F6E1}\uFE0F'}</span>
+              <div>
+                <p className="text-sm font-semibold">Full access</p>
+                <p className="text-xs text-slate-400 mt-1">Company Admins can use every feature. Permissions only apply to Employees and Technicians.</p>
+              </div>
+            </div>
+          ) : allPermissions.length > 0 ? (
+            <div className="mb-5">
+              <PermissionsEditor allPermissions={allPermissions} value={permissions} onChange={setPermissions} defaults={DEFAULT_PERMISSIONS} />
+            </div>
+          ) : null}
+
+          <div className="flex gap-2">
+            <button type="submit" disabled={saving} className="px-6 py-2 bg-green-600 hover:bg-green-500 rounded-lg font-semibold disabled:opacity-50">
+              {saving ? 'Saving...' : editingUser ? 'Update' : 'Create Employee'}
+            </button>
+            <button type="button" onClick={() => setShowForm(false)} className="px-6 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg font-semibold">Cancel</button>
+          </div>
+        </form>
+      )}
+
+      {quickCreate && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-800 border border-slate-700 rounded-xl p-6 max-w-md w-full">
+            <h3 className="text-xl font-bold mb-4">Quick Add {quickCreate === 'designation' ? 'Designation' : 'Branch'}</h3>
+            <input type="text" placeholder={`Enter ${quickCreate} name`} value={quickName} onChange={(e) => setQuickName(e.target.value)} className={INPUT + ' mb-4'} onKeyDown={(e) => e.key === 'Enter' && handleQuickCreate()} />
+            <div className="flex gap-2">
+              <button onClick={handleQuickCreate} className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-500 rounded-lg font-semibold">Create</button>
+              <button onClick={() => { setQuickCreate(null); setQuickName(''); }} className="flex-1 px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg font-semibold">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {loading ? <p className="text-slate-400">Loading...</p> : employees.length === 0 ? <p className="text-slate-400">No employees found.</p> : (
+        <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="bg-slate-700">
+              <tr>
+                <th className="px-4 py-3">Name</th>
+                <th className="px-4 py-3">Email</th>
+                <th className="px-4 py-3">Role</th>
+                <th className="px-4 py-3">Department</th>
+                <th className="px-4 py-3">Designation</th>
+                <th className="px-4 py-3">Permissions</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {employees.map((emp) => {
+                const count = permCount(emp);
+                const pct = allPermissions.length > 0 ? Math.round((count / allPermissions.length) * 100) : 0;
+                return (
+                  <tr key={emp.id} className="border-t border-slate-700">
+                    <td className="px-4 py-4">{emp.firstName} {emp.lastName}</td>
+                    <td className="px-4 py-4 text-slate-300 text-sm">{emp.email}</td>
+                    <td className="px-4 py-4"><span className={`px-2 py-1 rounded text-xs font-semibold ${getRoleBadge(emp.role)}`}>{emp.role}</span></td>
+                    <td className="px-4 py-4 text-sm">{emp.department?.name || '-'}</td>
+                    <td className="px-4 py-4 text-sm">{emp.designation?.name || '-'}</td>
+                    <td className="px-4 py-4">
+                      {emp.role === 'COMPANY_ADMIN' ? (
+                        <span className="px-2 py-1 rounded text-xs font-semibold bg-orange-500/20 text-orange-400">Full</span>
+                      ) : (
+                        <div className="w-28">
+                          <p className="text-xs text-slate-400 mb-1">{count}/{allPermissions.length}</p>
+                          <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                            <div className="h-full bg-blue-500" style={{ width: pct + '%' }} />
+                          </div>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-4"><span className={`px-2 py-1 rounded text-xs font-semibold ${getStatusBadge(emp.status)}`}>{emp.status}</span></td>
+                    <td className="px-4 py-4">
+                      <div className="flex gap-2">
+                        <button onClick={() => openEdit(emp)} className="px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs font-semibold">Edit</button>
+                        <button onClick={() => deleteUser(emp.id)} className="px-2 py-1 bg-red-600 hover:bg-red-500 rounded text-xs font-semibold">Delete</button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

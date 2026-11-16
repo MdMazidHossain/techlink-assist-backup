@@ -6,6 +6,11 @@ export default function EmployeeDashboard() {
   const [user, setUser] = useState<any>(null);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const iv = setInterval(() => { if (!document.hidden) setTick((n) => n + 1); }, 30000);
+    return () => clearInterval(iv);
+  }, []);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -23,8 +28,8 @@ export default function EmployeeDashboard() {
       if (prof.user.role === 'SUPER_ADMIN') window.location.href = '/superadmin';
       if (stats && stats.counts) setData(stats);
       else setError('Failed to load data');
-    }).catch(() => setError('Failed to load')).finally(() => setLoading(false));
-  }, []);
+    }).catch(() => { if (tick === 0) setError('Failed to load'); }).finally(() => setLoading(false));
+  }, [tick]);
 
   if (loading) return <div className="p-8 text-slate-400">Loading...</div>;
   if (error) return <div className="p-8 text-red-400">{error}</div>;

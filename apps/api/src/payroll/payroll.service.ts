@@ -118,13 +118,16 @@ export class PayrollService {
 
       const lateRuleOn = (settings as any).enableLateDeduction === true;
       const lateAbsentDays = !lateRuleOn && settings.lateCountForAbsent > 0 ? Math.floor(s.late / settings.lateCountForAbsent) : 0;
-      const deductDays = s.absent + s.unpaidLeave + lateAbsentDays;
+      const absenceOn = (settings as any).enableAbsenceDeduction !== false;
+      const deductDays = (absenceOn ? s.absent : 0) + s.unpaidLeave + lateAbsentDays;
       const perDay = u.totalWorkingDays > 0 ? baseSalary / u.totalWorkingDays : 0;
       const absentDeduction = round2(perDay * deductDays);
       const lateDeduction = lateRuleOn ? this.calcLateDeduction(settings as any, u, perDay) : 0;
+      const halfDays = this.countHalfDays(settings as any, u, data.today);
+      const halfDayDeduction = round2(perDay * 0.5 * halfDays);
       const prevSlip = existingMap.get(u.userId);
       const otherDeduction = Number(prevSlip && prevSlip.otherDeduction ? prevSlip.otherDeduction : 0);
-      const deduction = Math.min(baseSalary, round2(absentDeduction + lateDeduction + otherDeduction));
+      const deduction = Math.min(baseSalary, round2(absentDeduction + lateDeduction + halfDayDeduction + otherDeduction));
 
       const userRate = Number(sal && sal.overtimeRate ? sal.overtimeRate : 0);
       const overtimeRate = userRate > 0 ? userRate : Number(settings.defaultOvertimeRate || 0);
@@ -136,6 +139,8 @@ export class PayrollService {
       const netPay = round2(baseSalary + totalAllowances + overtimePay + bonus - deduction);
 
       const fields = {
+        halfDays,
+        halfDayDeduction,
         userName: u.name,
         userEmail: u.email,
         designation: u.designation || null,
@@ -192,6 +197,49 @@ export class PayrollService {
     const deduction = Math.max(0, round2(slip.deduction - Number(slip.otherDeduction || 0) + other));
     const netPay = round2(slip.baseSalary + slip.totalAllowances + slip.overtimePay + slip.bonus - deduction);
     return this.prisma.payslip.update({ where: { id }, data: { otherDeduction: other, deduction, netPay } as any });
+  }
+
+  // Half days: worked fewer hours than the limit, or forgot to clock out (unless forgiven in settings)
+  private countHalfDays(settings: any, u: any, today: string): number {
+    if (settings.enableHalfDay !== true) return 0;
+    const limitMin = Math.round(Number(settings.halfDayHourThreshold || 0) * 60);
+    if (!(limitMin > 0)) return 0;
+    const forgive = settings.forgiveMissedCheckIn === true;
+    let count = 0;
+    for (const d of u.days || []) {
+      if (d.status !== 'PRESENT' && d.status !== 'LATE') continue;
+      if (!d.clockIn) continue;
+      if (d.clockOut) {
+        if (Number(d.workedMinutes || 0) < limitMin) count++;
+      } else if (d.date < today && !forgive) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  // Admin can change bonus, overtime hours and an extra deduction on a slip that is already generated
+  async adjustSlip(tenantId: string, id: string, data: any) {
+    const slip: any = await this.prisma.payslip.findFirst({ where: { id, tenantId } });
+    if (!slip) throw new NotFoundException('Salary slip not found');
+
+    const bonus = data && data.bonus !== undefined ? Number(data.bonus) : Number(slip.bonus || 0);
+    const hours = data && data.overtimeHours !== undefined ? Number(data.overtimeHours) : Number(slip.overtimeHours || 0);
+    const other = data && data.otherDeduction !== undefined ? Number(data.otherDeduction) : Number(slip.otherDeduction || 0);
+
+    if (isNaN(bonus) || bonus < 0) throw new BadRequestException('Bonus must be 0 or more');
+    if (isNaN(hours) || hours < 0 || hours > 744) throw new BadRequestException('Overtime hours must be between 0 and 744');
+    if (isNaN(other) || other < 0) throw new BadRequestException('Extra deduction must be 0 or more');
+
+    const overtimePay = round2(hours * Number(slip.overtimeRate || 0));
+    const gross = round2(Number(slip.baseSalary) + Number(slip.totalAllowances || 0) + overtimePay + bonus);
+    const deduction = Math.min(gross, Math.max(0, round2(Number(slip.deduction || 0) - Number(slip.otherDeduction || 0) + other)));
+    const netPay = round2(gross - deduction);
+
+    return this.prisma.payslip.update({
+      where: { id },
+      data: { bonus, overtimeHours: hours, overtimePay, otherDeduction: other, deduction, netPay } as any,
+    });
   }
 
   async list(tenantId: string, month?: string) {

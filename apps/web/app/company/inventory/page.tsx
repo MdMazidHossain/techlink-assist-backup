@@ -90,7 +90,7 @@ export default function InventoryPage() {
     <div className="p-4 md:p-8">
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h2 className="text-3xl font-bold">Inventory & Spare Parts</h2>
+          <h2 className="text-2xl md:text-3xl font-bold">Inventory & Spare Parts</h2>
           <p className="text-slate-400 text-sm mt-1">Track IT stock — mice, keyboards, cables, hardware</p>
         </div>
         <button onClick={() => setShowForm(!showForm)} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold">
@@ -144,7 +144,7 @@ export default function InventoryPage() {
       )}
 
       {/* Filter */}
-      <div className="flex gap-2 mb-4">
+      <div className="flex flex-wrap gap-2 mb-4">
         <button onClick={() => setFilter('all')} className={`px-4 py-1 rounded-lg text-sm font-semibold ${filter === 'all' ? 'bg-blue-600' : 'bg-slate-700 hover:bg-slate-600'}`}>All ({items.length})</button>
         <button onClick={() => setFilter('low')} className={`px-4 py-1 rounded-lg text-sm font-semibold ${filter === 'low' ? 'bg-yellow-600' : 'bg-slate-700 hover:bg-slate-600'}`}>⚠️ Low ({stats.lowStockCount})</button>
         <button onClick={() => setFilter('out')} className={`px-4 py-1 rounded-lg text-sm font-semibold ${filter === 'out' ? 'bg-red-600' : 'bg-slate-700 hover:bg-slate-600'}`}>🚫 Out ({stats.outOfStockCount})</button>
@@ -153,7 +153,8 @@ export default function InventoryPage() {
       {loading ? <p className="text-slate-400">Loading...</p> : filteredItems.length === 0 ? (
         <p className="text-slate-400">No items found.</p>
       ) : (
-        <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden">
+        <>
+        <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-slate-700">
               <tr>
@@ -194,6 +195,33 @@ export default function InventoryPage() {
             </tbody>
           </table>
         </div>
+        <div className="md:hidden space-y-3">
+          {filteredItems.map((item: any) => {
+            const badge = getStockBadge(item);
+            return (
+              <div key={item.id} className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+                <div className="flex justify-between items-start gap-3 mb-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold break-words">{item.name}</p>
+                    <p className="text-xs text-slate-400">{item.category}{item.sku ? ' • ' + item.sku : ''}</p>
+                  </div>
+                  <span className={`px-2 py-1 rounded text-xs font-semibold whitespace-nowrap ${badge.color}`}>{badge.label}</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center mb-3">
+                  <div><p className="text-[11px] text-slate-400">Stock</p><p className="text-lg font-bold">{item.quantity}</p></div>
+                  <div><p className="text-[11px] text-slate-400">Min</p><p className="text-lg font-bold text-slate-300">{item.minStock}</p></div>
+                  <div><p className="text-[11px] text-slate-400">Price</p><p className="text-lg font-bold text-slate-300">৳{item.unitPrice}</p></div>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => { setSelected(item); setStockAction('IN'); }} className="flex-1 px-3 py-2 bg-green-600 hover:bg-green-500 rounded text-sm font-semibold">+ In</button>
+                  <button onClick={() => { setSelected(item); setStockAction('OUT'); }} className="flex-1 px-3 py-2 bg-orange-600 hover:bg-orange-500 rounded text-sm font-semibold">- Out</button>
+                  <button onClick={() => deleteItem(item.id)} className="px-3 py-2 bg-red-600 hover:bg-red-500 rounded text-sm font-semibold">✕</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </>
       )}
 
       {selected && stockAction && (

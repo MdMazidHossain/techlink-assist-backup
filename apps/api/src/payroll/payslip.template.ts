@@ -32,6 +32,10 @@ export function buildPayslipHtml(slip: any, companyName: string, withPrintButton
     timeZone: 'UTC',
   });
   const gross = Number(slip.baseSalary || 0) + Number(slip.totalAllowances || 0) + Number(slip.overtimePay || 0) + Number(slip.bonus || 0);
+  const lateDed = Number(slip.lateDeduction || 0);
+  const halfDed = Number(slip.halfDayDeduction || 0);
+  const otherDed = Number(slip.otherDeduction || 0);
+  const absenceDed = Math.max(0, Number(slip.deduction || 0) - lateDed - halfDed - otherDed);
 
   return `<!DOCTYPE html>
 <html>
@@ -81,7 +85,11 @@ ${withPrintButton ? '<div class="noprint"><button onclick="window.print()">Print
 
     <table>
       <tr><th>Deductions</th><th class="r">Amount</th></tr>
-      <tr><td>Absence / late deduction (${esc(effectiveAbsent)} day(s))</td><td class="r">${money(slip.deduction)}</td></tr>
+      <tr><td>Absence / unpaid leave deduction (${esc(effectiveAbsent)} day(s))</td><td class="r">${money(absenceDed)}</td></tr>
+      ${lateDed > 0 ? `<tr><td>Late deduction</td><td class="r">${money(lateDed)}</td></tr>` : ''}
+      ${halfDed > 0 ? `<tr><td>Half-day deduction (${esc(slip.halfDays || 0)} half day(s))</td><td class="r">${money(halfDed)}</td></tr>` : ''}
+      ${otherDed > 0 ? `<tr><td>Other deduction</td><td class="r">${money(otherDed)}</td></tr>` : ''}
+      <tr><td><strong>Total deduction</strong></td><td class="r"><strong>${money(slip.deduction)}</strong></td></tr>
     </table>
 
     <table>
@@ -92,6 +100,7 @@ ${withPrintButton ? '<div class="noprint"><button onclick="window.print()">Print
       <tr><td>Unpaid leave</td><td class="r">${esc(slip.unpaidLeaveDays)}</td></tr>
       <tr><td>Absent</td><td class="r">${esc(slip.absentDays)}</td></tr>
       <tr><td>Late counted as absent</td><td class="r">${esc(slip.lateAbsentDays)}</td></tr>
+      <tr><td>Half days</td><td class="r">${esc(slip.halfDays || 0)}</td></tr>
     </table>
 
     <table>

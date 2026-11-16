@@ -41,7 +41,8 @@ export default function EmployeePayslipPage() {
           <p className="text-slate-300">No salary slips yet. They appear here after your Company Admin generates payroll.</p>
         </div>
       ) : (
-        <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto mb-10">
+        <>
+        <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto mb-10">
           <table className="w-full text-left">
             <thead className="bg-slate-700">
               <tr>
@@ -74,6 +75,27 @@ export default function EmployeePayslipPage() {
             </tbody>
           </table>
         </div>
+        <div className="md:hidden space-y-3 mb-10">
+          {slips.map((s) => (
+            <div key={s.id} className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+              <div className="flex justify-between items-center mb-3">
+                <p className="font-semibold">{s.month}</p>
+                <p className="text-lg font-bold text-green-400">{money(s.netPay)}</p>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center mb-3">
+                <div><p className="text-[11px] text-slate-400">Base</p><p className="text-sm font-semibold">{money(s.baseSalary)}</p></div>
+                <div><p className="text-[11px] text-slate-400">Allowances</p><p className="text-sm font-semibold">{money(s.totalAllowances)}</p></div>
+                <div><p className="text-[11px] text-slate-400">Bonus</p><p className="text-sm font-semibold">{money(s.bonus)}</p></div>
+              </div>
+              <p className="text-xs text-slate-400 mb-3">Deduction: <span className="text-red-400 font-semibold">{money(s.deduction)}</span></p>
+              <div className="flex gap-2">
+                <button onClick={() => openPayslip(s.id, false)} className="flex-1 px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded text-sm font-semibold">View</button>
+                <button onClick={() => downloadBlob('/payroll/' + s.id + '/pdf', 'salary-slip-' + s.month + '.pdf')} className="flex-1 px-3 py-2 bg-slate-600 hover:bg-slate-500 rounded text-sm font-semibold">PDF</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </>
       )}
 
       {hasPermission(perms, 'MANAGE_PAYROLL') && (

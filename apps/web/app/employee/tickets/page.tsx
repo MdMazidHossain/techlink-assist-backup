@@ -37,6 +37,11 @@ export default function EmployeeTickets() {
   const [created, setCreated] = useState<TicketItem[]>([]);
   const [assigned, setAssigned] = useState<TicketItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const iv = setInterval(() => { if (!document.hidden) setTick((n) => n + 1); }, 30000);
+    return () => clearInterval(iv);
+  }, []);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -65,7 +70,7 @@ export default function EmployeeTickets() {
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [tick]);
 
   const list = tab === 'created' ? created : assigned;
 

@@ -4,15 +4,20 @@ import { useEffect, useState } from 'react';
 export default function SuperAdminDashboard() {
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const iv = setInterval(() => { if (!document.hidden) setTick((n) => n + 1); }, 30000);
+    return () => clearInterval(iv);
+  }, []);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
     fetch('/api/superadmin/stats', { headers: { Authorization: `Bearer ${token}` } })
       .then(r => r.json())
       .then(setStats)
-      .catch(() => setStats({ totalTenants: 0, activeTenants: 0, suspendedTenants: 0, totalUsers: 0, totalTickets: 0 }))
+      .catch(() => setStats((prev: any) => prev || { totalTenants: 0, activeTenants: 0, suspendedTenants: 0, totalUsers: 0, totalTickets: 0 }))
       .finally(() => setLoading(false));
-  }, []);
+  }, [tick]);
 
   if (loading) return <div className="p-8 text-slate-400">Loading...</div>;
 

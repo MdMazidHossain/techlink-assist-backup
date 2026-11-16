@@ -118,6 +118,14 @@ export class AttendanceService {
       if (!Number.isInteger(l) || l < 0 || l > 31) throw new BadRequestException('Late limit must be 0 to 31');
       update.lateLimitPerMonth = l;
     }
+    if (data.enableAbsenceDeduction !== undefined) update.enableAbsenceDeduction = !!data.enableAbsenceDeduction;
+    if (data.forgiveMissedCheckIn !== undefined) update.forgiveMissedCheckIn = !!data.forgiveMissedCheckIn;
+    if (data.enableHalfDay !== undefined) update.enableHalfDay = !!data.enableHalfDay;
+    if (data.halfDayHourThreshold !== undefined) {
+      const hd = Number(data.halfDayHourThreshold);
+      if (isNaN(hd) || hd <= 0 || hd > 24) throw new BadRequestException('Half-day hours must be more than 0 and at most 24');
+      update.halfDayHourThreshold = hd;
+    }
     if (data.timezoneOffsetMinutes !== undefined) {
       const n = Number(data.timezoneOffsetMinutes);
       if (!Number.isInteger(n) || n < -720 || n > 840) throw new BadRequestException('Timezone offset must be between -720 and 840 minutes');
