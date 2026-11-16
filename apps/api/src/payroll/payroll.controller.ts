@@ -93,6 +93,12 @@ export class PayrollController {
     return this.service.adjustSlip(req.user.tenantId, id, data);
   }
 
+  @Patch(':id/deductions')
+  @RequirePermissions('MANAGE_PAYROLL')
+  editDeductions(@Req() req: AuthReq, @Param('id') id: string, @Body() data: any) {
+    return this.service.editDeductions(req.user.tenantId, id, req.user, data);
+  }
+
   @Post('send-emails')
   @RequirePermissions('MANAGE_PAYROLL')
   sendAll(@Req() req: AuthReq, @Body() data: any) {

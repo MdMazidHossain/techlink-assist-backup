@@ -21,7 +21,11 @@ export default function LeaveApprovalsPage() {
     }
   };
 
-  useEffect(() => { fetchLeaves(); }, []);
+  useEffect(() => {
+    fetchLeaves();
+    const iv = setInterval(() => { if (!document.hidden) fetchLeaves(); }, 30000);
+    return () => clearInterval(iv);
+  }, []);
 
   const approve = async (id: string) => {
     setError('');
@@ -64,7 +68,7 @@ export default function LeaveApprovalsPage() {
     <div className="p-4 md:p-8">
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h2 className="text-3xl font-bold">Leave Approvals</h2>
+          <h2 className="text-2xl md:text-3xl font-bold">Leave Approvals</h2>
           <p className="text-slate-400 text-sm mt-1">
             {pendingCount > 0 ? <span className="text-yellow-400">{pendingCount} pending approval</span> : 'All caught up'}
           </p>
@@ -76,7 +80,8 @@ export default function LeaveApprovalsPage() {
       {loading ? <p className="text-slate-400">Loading...</p> : leaves.length === 0 ? (
         <p className="text-slate-400">No leave requests yet.</p>
       ) : (
-        <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
+        <>
+        <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-slate-700">
               <tr>
@@ -125,6 +130,35 @@ export default function LeaveApprovalsPage() {
             </tbody>
           </table>
         </div>
+        <div className="md:hidden space-y-3">
+          {leaves.map((leave) => (
+            <div key={leave.id} className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+              <div className="flex justify-between items-start gap-3 mb-2">
+                <div className="min-w-0">
+                  <p className="font-semibold break-all">{leave.userEmail}</p>
+                  <p className="text-xs text-slate-400">{leave.leaveTypeName || leave.leaveType}</p>
+                </div>
+                <span className={`px-2 py-1 rounded text-xs font-semibold whitespace-nowrap ${getStatusStyle(leave.status)}`}>{leave.status}</span>
+              </div>
+              <p className="text-sm text-slate-300">
+                {new Date(leave.startDate).toLocaleDateString()} to {new Date(leave.endDate).toLocaleDateString()} ({calculateDays(leave.startDate, leave.endDate)} days)
+              </p>
+              {leave.balance && (
+                <p className={'text-xs mt-1 ' + (leave.balance.allocated > 0 && leave.balance.remaining <= 0 ? 'text-red-400' : 'text-slate-400')}>
+                  {leave.balance.allocated === 0 ? 'No limit set' : leave.balance.remaining + ' left of ' + leave.balance.allocated}
+                </p>
+              )}
+              {leave.reason && <p className="text-sm text-slate-400 mt-2 break-words">{leave.reason}</p>}
+              {leave.status === 'PENDING' && (
+                <div className="flex gap-2 mt-3">
+                  <button onClick={() => approve(leave.id)} className="flex-1 px-3 py-2 bg-green-600 hover:bg-green-500 rounded text-sm font-semibold">Approve</button>
+                  <button onClick={() => reject(leave.id)} className="flex-1 px-3 py-2 bg-red-600 hover:bg-red-500 rounded text-sm font-semibold">Reject</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </>
       )}
     </div>
   );

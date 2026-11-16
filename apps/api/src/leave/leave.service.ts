@@ -89,7 +89,7 @@ export class LeaveService {
       let workingDays: number | undefined = undefined;
       try {
         const wd = await this.attendance.calculateWorkingDays(tenantId, user.userId, ymdOf(r.startDate), ymdOf(r.endDate));
-        workingDays = wd.total;
+        workingDays = r.isHalfDay ? 0.5 : wd.total;
       } catch (e: any) {
         workingDays = undefined;
       }
@@ -113,7 +113,8 @@ export class LeaveService {
     if (!policy) throw new BadRequestException('Invalid leave type');
 
     const start = new Date(data.startDate);
-    const end = new Date(data.endDate);
+    const isHalfDay = !!data && (data.isHalfDay === true || data.isHalfDay === 'true');
+    const end = isHalfDay ? new Date(data.startDate) : new Date(data.endDate);
     if (isNaN(start.getTime()) || isNaN(end.getTime())) throw new BadRequestException('Invalid dates');
     if (end.getTime() < start.getTime()) throw new BadRequestException('End date must be after start date');
     const reason = String(data.reason || '').trim();
@@ -147,6 +148,7 @@ export class LeaveService {
         leaveType,
         startDate: start,
         endDate: end,
+        isHalfDay,
         reason,
       },
     });
@@ -191,7 +193,9 @@ export class LeaveService {
 
     let sync: any = null;
     try {
-      sync = await this.attendance.syncLeaveToAttendance(tenantId, updated, user.userId);
+      if (!updated.isHalfDay) {
+        sync = await this.attendance.syncLeaveToAttendance(tenantId, updated, user.userId);
+      }
     } catch (e: any) {
       console.error('Leave to attendance sync failed:', e);
     }
@@ -200,7 +204,10 @@ export class LeaveService {
     let deduction: any = null;
     try {
       const workDays = await this.attendance.calculateWorkingDays(tenantId, updated.userId, ymdOf(updated.startDate), ymdOf(updated.endDate));
-      deduction = await this.balances.deductOnApproval(tenantId, updated, workDays.byYear);
+      const byYear: Record<string, number> = updated.isHalfDay
+        ? { [ymdOf(updated.startDate).slice(0, 4)]: 0.5 }
+        : workDays.byYear;
+      deduction = await this.balances.deductOnApproval(tenantId, updated, byYear);
     } catch (e: any) {
       console.error('Leave balance deduction failed:', e);
     }

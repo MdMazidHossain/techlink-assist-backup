@@ -711,6 +711,7 @@ export class AttendanceService {
         tenantId,
         userId: { in: userIds },
         status: 'APPROVED',
+        isHalfDay: false,
         startDate: { lte: new Date(last + 'T23:59:59Z') },
         endDate: { gte: new Date(first + 'T00:00:00Z') },
       },

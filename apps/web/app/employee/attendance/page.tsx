@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api, hasPermission, currentMonthString, formatTime, formatMinutes, STATUS_STYLES, STATUS_LABELS } from '../../../components/hrApi';
 import AttendanceReports from '../../../components/AttendanceReports';
+import AttendanceCorrection from '../../../components/AttendanceCorrection';
 
 const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -166,6 +167,8 @@ export default function EmployeeAttendancePage() {
               <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm" />
             </div>
           </div>
+
+          <AttendanceCorrection />
 
           {mine && mine.summary && (
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">

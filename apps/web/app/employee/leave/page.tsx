@@ -14,6 +14,11 @@ export default function LeavePage() {
   const [submitting, setSubmitting] = useState(false);
   const [preview, setPreview] = useState<any>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [halfDay, setHalfDay] = useState(false);
+
+  useEffect(() => {
+    if (halfDay) setFormData((f) => (f.endDate === f.startDate ? f : { ...f, endDate: f.startDate }));
+  }, [halfDay, formData.startDate]);
 
   const load = async () => {
     if (!localStorage.getItem('token')) { window.location.href = '/login'; return; }
@@ -59,10 +64,11 @@ export default function LeavePage() {
 
     setSubmitting(true);
     try {
-      await api('/leave', { method: 'POST', body: JSON.stringify(formData) });
+      await api('/leave', { method: 'POST', body: JSON.stringify(halfDay ? { ...formData, endDate: formData.startDate, isHalfDay: true } : formData) });
       setSuccessMsg('Leave request submitted!');
       setFormData({ leaveType: types.length > 0 ? types[0].leaveType : '', startDate: '', endDate: '', reason: '' });
       setShowForm(false);
+      setHalfDay(false);
       load();
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to submit leave request');
@@ -134,16 +140,17 @@ export default function LeavePage() {
             </div>
             <div>
               <label className="block text-sm font-medium mb-2">End Date *</label>
-              <input type="date" value={formData.endDate} onChange={(e) => setFormData({ ...formData, endDate: e.target.value })} required className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg" />
+              <input type="date" disabled={halfDay} value={formData.endDate} onChange={(e) => setFormData({ ...formData, endDate: e.target.value })} required className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg" />
             </div>
           </div>
           <div>
+            <label className="flex items-center gap-2 mb-4 cursor-pointer text-sm"><input type="checkbox" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} className="w-4 h-4" /> Half-day leave (0.5 day, one date only)</label>
             <label className="block text-sm font-medium mb-2">Reason *</label>
             <textarea value={formData.reason} onChange={(e) => setFormData({ ...formData, reason: e.target.value })} required rows={3} className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg" placeholder="Why do you need leave?" />
           </div>
           {formData.startDate && formData.endDate && (
             <div className="bg-blue-500/10 border border-blue-500/50 rounded-lg p-3">
-              <p className="text-sm text-blue-400">Total: <strong>{previewLoading ? '...' : preview ? preview.total : '-'} day(s)</strong> <span className="text-xs text-slate-400">(working days)</span></p>
+              <p className="text-sm text-blue-400">Total: <strong>{previewLoading ? '...' : preview ? (halfDay ? 0.5 : preview.total) : '-'} day(s)</strong> <span className="text-xs text-slate-400">(working days)</span></p>
               {preview && !previewLoading && (preview.weeklyOffCount > 0 || preview.holidayCount > 0) && (
                 <p className="text-xs text-slate-400 mt-1">
                   Calendar days {preview.calendarDays}
@@ -173,7 +180,7 @@ export default function LeavePage() {
             <div key={leave.id} className="bg-slate-800 border border-slate-700 rounded-xl p-4">
               <div className="flex justify-between items-start mb-2">
                 <div>
-                  <h3 className="font-semibold">{leave.leaveTypeName || leave.leaveType}</h3>
+                  <h3 className="font-semibold">{leave.leaveTypeName || leave.leaveType}{leave.isHalfDay ? ' (Half-day)' : ''}</h3>
                   <p className="text-sm text-slate-400">
                     {new Date(leave.startDate).toLocaleDateString()} to {new Date(leave.endDate).toLocaleDateString()}
                     {' '}({leave.workingDays !== undefined ? leave.workingDays : calculateDays(leave.startDate, leave.endDate)} working days)

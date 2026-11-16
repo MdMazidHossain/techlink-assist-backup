@@ -30,8 +30,11 @@ import { PayrollModule } from './payroll/payroll.module';
 import { ProfileModule } from './profile/profile.module';
 import { CompanyModule } from './company/company.module';
 
+import { RecruitmentModule } from './recruitment/recruitment.module';
+
 @Module({
   imports: [
+    RecruitmentModule,
     PrismaModule,
     HealthModule,
     AuthModule,

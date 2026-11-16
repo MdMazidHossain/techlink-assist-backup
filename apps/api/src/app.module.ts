@@ -27,15 +27,19 @@ import { EmailCampaignModule } from './email-campaign/email-campaign.module';
 import { InventoryRequestModule } from './inventory/inventory-request.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { PayrollModule } from './payroll/payroll.module';
+import { AttendanceRequestModule } from './attendance-request/attendance-request.module';
 import { ProfileModule } from './profile/profile.module';
 import { CompanyModule } from './company/company.module';
 
 import { RecruitmentModule } from './recruitment/recruitment.module';
 
 @Module({
-  imports: [
+  
+imports: [
+    AttendanceRequestsModule,
     RecruitmentModule,
     PrismaModule,
+    AttendanceRequestModule,
     HealthModule,
     AuthModule,
     UsersModule,
@@ -61,6 +65,8 @@ import { RecruitmentModule } from './recruitment/recruitment.module';
   providers: [AppService],
 })
 export class AppModule {}
+
+
 
 
 

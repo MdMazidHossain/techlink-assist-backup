@@ -103,7 +103,7 @@ export default function LeaveApprovalsPage() {
                   <td className="px-6 py-4 text-sm">
                     {new Date(leave.startDate).toLocaleDateString()} to {new Date(leave.endDate).toLocaleDateString()}
                   </td>
-                  <td className="px-6 py-4 text-sm">{calculateDays(leave.startDate, leave.endDate)} days</td>
+                  <td className="px-6 py-4 text-sm">{leave.isHalfDay ? '0.5 day (half-day)' : calculateDays(leave.startDate, leave.endDate) + ' days'}</td>
                   <td className="px-6 py-4 text-sm">
                     {leave.balance ? (
                       <span className={leave.balance.allocated > 0 && leave.balance.remaining <= 0 ? 'text-red-400' : 'text-slate-300'}>

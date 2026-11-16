@@ -13,6 +13,7 @@ const LINKS = [
   { href: '/company/leave-policy', icon: '📋', key: 'nav.leavePolicy' },
   { href: '/company/leave-balance', icon: '📊', key: 'nav.leaveBalance' },
   { href: '/company/attendance', icon: '⏰', key: 'nav.attendance' },
+  { href: '/company/attendance-requests', icon: '\u{1F4DD}', key: 'nav.attendanceRequests', label: 'Attendance Requests' },
   { href: '/company/payroll', icon: '💵', key: 'nav.payroll' },
   { href: '/company/organization', icon: '🏢', key: 'nav.organization' },
   { href: '/company/tickets', icon: '🎫', key: 'nav.tickets' },
