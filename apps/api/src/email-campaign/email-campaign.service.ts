@@ -182,7 +182,7 @@ export class EmailCampaignService {
     });
   }
 
-  async sendCampaign(tenantId: string, id: string) {
+  async sendCampaign(tenantId: string, id: string, sender?: any) {
     const campaign = await this.prisma.emailCampaign.findFirst({
       where: { id, tenantId },
       include: { recipients: true },
@@ -197,7 +197,7 @@ export class EmailCampaignService {
 
     for (const recipient of campaign.recipients) {
       try {
-        await this.emailService.sendEmail(recipient.email, campaign.subject, campaign.body);
+        await this.emailService.sendTenantEmail({ tenantId, to: recipient.email, subject: campaign.subject, html: campaign.body, senderEmail: sender?.email || campaign.createdByName });
         await this.prisma.emailRecipient.update({ where: { id: recipient.id }, data: { status: 'SENT', sentAt: new Date() } });
         sentCount++;
       } catch (err: any) {

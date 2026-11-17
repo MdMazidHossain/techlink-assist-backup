@@ -138,7 +138,13 @@ model Tenant {
   address            String?
   subscriptionPlanId String?
   subscriptionPlan   SubscriptionPlan? @relation(fields: [subscriptionPlanId], references: [id])
-  subscriptionEndsAt DateTime?
+    subscriptionEndsAt DateTime?
+  smtpHost           String?
+  smtpPort           Int?              @default(587)
+  smtpSecure         Boolean           @default(false)
+  smtpUser           String?
+  smtpPass           String?
+  smtpFrom           String?
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 

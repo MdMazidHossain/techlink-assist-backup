@@ -1,188 +1,142 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
+import { PrismaService } from '../prisma/prisma.service';
+import { decryptText } from '../common/crypto.util';
 
 @Injectable()
 export class EmailService {
   private transporter: nodemailer.Transporter;
   private readonly logger = new Logger(EmailService.name);
-  private readonly fromEmail = process.env.SMTP_FROM || 'noreply@itsmpro.com';
+  private readonly systemEmail = process.env.SMTP_USER || 'noreply@techlinkassist.work.gd';
 
-  constructor() {
-    // Configure transporter
+  constructor(private readonly prisma: PrismaService) {
     const isConfigured = process.env.SMTP_HOST && process.env.SMTP_USER;
-
     if (isConfigured) {
       this.transporter = nodemailer.createTransport({
         host: process.env.SMTP_HOST,
         port: parseInt(process.env.SMTP_PORT || '587'),
         secure: process.env.SMTP_SECURE === 'true',
-        auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
-        },
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
       });
-      this.logger.log('📧 Email service configured with SMTP');
     } else {
-      // Development mode - use Ethereal (fake SMTP for testing)
       this.transporter = nodemailer.createTransport({
         host: 'smtp.ethereal.email',
         port: 587,
-        auth: {
-          user: 'ethereal.user@ethereal.email',
-          pass: 'ethereal_pass',
-        },
+        auth: { user: 'ethereal.user@ethereal.email', pass: 'ethereal_pass' },
       });
-      this.logger.warn('📧 SMTP not configured. Emails will be logged only.');
     }
+  }
+
+  private getSystemFrom(displayName = 'TechLink Assist'): string {
+    const raw = process.env.SMTP_FROM || '';
+    const match = raw.match(/<([^>]+)>/);
+    const email = match ? match[1] : this.systemEmail;
+    return `"${displayName.replace(/"/g, '')}" <${email}>`;
   }
 
   async sendEmail(to: string, subject: string, html: string): Promise<void> {
     try {
-      // Check if SMTP configured
-      if (!process.env.SMTP_HOST) {
-        this.logger.log(`📧 [DEV MODE] Email to ${to}:`);
-        this.logger.log(`   Subject: ${subject}`);
-        this.logger.log(`   Body preview: ${html.substring(0, 100)}...`);
-        return;
-      }
-
-      await this.transporter.sendMail({
-        from: `"TechLink Assist" <${this.fromEmail}>`,
-        to,
-        subject,
-        html,
-      });
-      this.logger.log(`📧 Email sent to ${to}: ${subject}`);
-    } catch (err) {
-      this.logger.error(`📧 Failed to send email to ${to}: ${err.message}`);
+      if (!process.env.SMTP_HOST) return;
+      await this.transporter.sendMail({ from: this.getSystemFrom('TechLink Assist'), to, subject, html });
+    } catch (err: any) {
+      this.logger.error(`Failed to send email to ${to}: ${err.message}`);
     }
   }
 
-  // ============ EMAIL TEMPLATES ============
+  async sendTenantEmail(params: {
+    tenantId: string;
+    to: string;
+    subject: string;
+    html: string;
+    senderEmail?: string;
+    senderName?: string;
+  }): Promise<void> {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: params.tenantId },
+      select: { name: true, smtpHost: true, smtpPort: true, smtpSecure: true, smtpUser: true, smtpPass: true, smtpFrom: true },
+    });
+
+    if (tenant?.smtpHost && tenant?.smtpUser && tenant?.smtpPass) {
+      const customTransporter = nodemailer.createTransport({
+        host: tenant.smtpHost,
+        port: tenant.smtpPort || 587,
+        secure: Boolean(tenant.smtpSecure),
+        auth: { user: tenant.smtpUser, pass: decryptText(tenant.smtpPass) },
+      });
+      const fromLabel = params.senderName ? `${params.senderName} (${tenant.name})` : tenant.name;
+      const fromAddress = tenant.smtpFrom || `"${fromLabel.replace(/"/g, '')}" <${tenant.smtpUser}>`;
+      await customTransporter.sendMail({
+        from: fromAddress,
+        replyTo: params.senderEmail || tenant.smtpUser,
+        to: params.to,
+        subject: params.subject,
+        html: params.html,
+      });
+      return;
+    }
+
+    if (!process.env.SMTP_HOST) return;
+    const displayName = tenant?.name ? `${tenant.name} via TechLink Assist` : 'TechLink Assist';
+    await this.transporter.sendMail({
+      from: this.getSystemFrom(displayName),
+      replyTo: params.senderEmail,
+      to: params.to,
+      subject: params.subject,
+      html: params.html,
+    });
+  }
+
+  async testSmtpConnection(config: {
+    smtpHost: string;
+    smtpPort: number;
+    smtpSecure: boolean;
+    smtpUser: string;
+    smtpPass: string;
+    smtpFrom?: string;
+    testTo: string;
+  }): Promise<void> {
+    const transporter = nodemailer.createTransport({
+      host: config.smtpHost,
+      port: Number(config.smtpPort) || 587,
+      secure: Boolean(config.smtpSecure),
+      auth: { user: config.smtpUser, pass: config.smtpPass },
+    });
+    await transporter.verify();
+    await transporter.sendMail({
+      from: config.smtpFrom || config.smtpUser,
+      to: config.testTo,
+      subject: 'SMTP Configuration Test - TechLink Assist',
+      html: `<div style="font-family: Arial; padding: 20px;"><h3>Custom SMTP Connected Successfully!</h3><p>Your company emails will now be sent directly from <strong>${config.smtpUser}</strong>.</p></div>`,
+    });
+  }
 
   async sendTicketCreatedEmail(to: string, ticket: any): Promise<void> {
-    const html = `
-      <div style="font-family: Arial; max-width: 600px; margin: 0 auto; background: #f5f5f5; padding: 20px;">
-        <div style="background: #1e293b; color: white; padding: 20px; border-radius: 8px 8px 0 0;">
-          <h2 style="margin: 0;">🎫 New Ticket Created</h2>
-        </div>
-        <div style="background: white; padding: 20px; border-radius: 0 0 8px 8px;">
-          <p><strong>Ticket #:</strong> ${ticket.ticketNumber}</p>
-          <p><strong>Subject:</strong> ${ticket.subject}</p>
-          <p><strong>Priority:</strong> ${ticket.priority}</p>
-          <p><strong>Target:</strong> ${ticket.target || 'IT'}</p>
-          <p><strong>Created by:</strong> ${ticket.createdBy?.email || 'Unknown'}</p>
-          <hr />
-          <p><strong>Description:</strong></p>
-          <p>${ticket.description}</p>
-          <br />
-          <a href="${process.env.FRONTEND_URL || 'http://localhost:3001'}/company/tickets" style="background: #3b82f6; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">View Ticket</a>
-        </div>
-      </div>
-    `;
+    const html = `<div style="font-family: Arial; padding: 20px;"><h2>New Ticket: ${ticket.subject}</h2><p><strong>Ticket #:</strong> ${ticket.ticketNumber}</p><p>${ticket.description}</p></div>`;
     await this.sendEmail(to, `[TechLink Assist] New Ticket: ${ticket.subject}`, html);
   }
 
   async sendTicketAssignedEmail(to: string, ticket: any): Promise<void> {
-    const html = `
-      <div style="font-family: Arial; max-width: 600px; margin: 0 auto; background: #f5f5f5; padding: 20px;">
-        <div style="background: #1e293b; color: white; padding: 20px; border-radius: 8px 8px 0 0;">
-          <h2 style="margin: 0;">📋 Ticket Assigned to You</h2>
-        </div>
-        <div style="background: white; padding: 20px; border-radius: 0 0 8px 8px;">
-          <p><strong>Ticket #:</strong> ${ticket.ticketNumber}</p>
-          <p><strong>Subject:</strong> ${ticket.subject}</p>
-          <p><strong>Priority:</strong> ${ticket.priority}</p>
-          <br />
-          <a href="${process.env.FRONTEND_URL || 'http://localhost:3001'}/technician/tickets" style="background: #3b82f6; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">View in Technician Portal</a>
-        </div>
-      </div>
-    `;
+    const html = `<div style="font-family: Arial; padding: 20px;"><h2>Ticket Assigned: ${ticket.subject}</h2><p><strong>Ticket #:</strong> ${ticket.ticketNumber}</p></div>`;
     await this.sendEmail(to, `[TechLink Assist] Ticket Assigned: ${ticket.subject}`, html);
   }
 
   async sendTicketStatusEmail(to: string, ticket: any, status: string): Promise<void> {
-    const statusEmoji: any = {
-      IN_PROGRESS: '🔄',
-      RESOLVED: '✅',
-      CLOSED: '🔒',
-    };
-    const html = `
-      <div style="font-family: Arial; max-width: 600px; margin: 0 auto; background: #f5f5f5; padding: 20px;">
-        <div style="background: #1e293b; color: white; padding: 20px; border-radius: 8px 8px 0 0;">
-          <h2 style="margin: 0;">${statusEmoji[status] || '🔔'} Ticket ${status}</h2>
-        </div>
-        <div style="background: white; padding: 20px; border-radius: 0 0 8px 8px;">
-          <p><strong>Ticket #:</strong> ${ticket.ticketNumber}</p>
-          <p><strong>Subject:</strong> ${ticket.subject}</p>
-          <p><strong>New Status:</strong> ${status}</p>
-          <br />
-          <a href="${process.env.FRONTEND_URL || 'http://localhost:3001'}/employee/tickets" style="background: #3b82f6; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">View Ticket</a>
-        </div>
-      </div>
-    `;
+    const html = `<div style="font-family: Arial; padding: 20px;"><h2>Ticket ${status}: ${ticket.subject}</h2><p><strong>Ticket #:</strong> ${ticket.ticketNumber}</p></div>`;
     await this.sendEmail(to, `[TechLink Assist] Ticket ${status}: ${ticket.subject}`, html);
   }
 
   async sendCommentEmail(to: string, ticket: any, comment: any): Promise<void> {
-    const html = `
-      <div style="font-family: Arial; max-width: 600px; margin: 0 auto; background: #f5f5f5; padding: 20px;">
-        <div style="background: #1e293b; color: white; padding: 20px; border-radius: 8px 8px 0 0;">
-          <h2 style="margin: 0;">💬 New Comment on Ticket</h2>
-        </div>
-        <div style="background: white; padding: 20px; border-radius: 0 0 8px 8px;">
-          <p><strong>Ticket #:</strong> ${ticket.ticketNumber}</p>
-          <p><strong>Subject:</strong> ${ticket.subject}</p>
-          <p><strong>From:</strong> ${comment.user?.firstName} ${comment.user?.lastName}</p>
-          <hr />
-          <p><strong>Message:</strong></p>
-          <p style="background: #f5f5f5; padding: 10px; border-radius: 5px;">${comment.message}</p>
-          <br />
-          <a href="${process.env.FRONTEND_URL || 'http://localhost:3001'}" style="background: #3b82f6; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">View Ticket</a>
-        </div>
-      </div>
-    `;
+    const html = `<div style="font-family: Arial; padding: 20px;"><h2>New Comment on ${ticket.subject}</h2><p>${comment.message}</p></div>`;
     await this.sendEmail(to, `[TechLink Assist] New Comment: ${ticket.subject}`, html);
   }
 
   async sendLeaveStatusEmail(to: string, leave: any, status: string, reason?: string): Promise<void> {
-    const statusEmoji = status === 'APPROVED' ? '✅' : '❌';
-    const html = `
-      <div style="font-family: Arial; max-width: 600px; margin: 0 auto; background: #f5f5f5; padding: 20px;">
-        <div style="background: #1e293b; color: white; padding: 20px; border-radius: 8px 8px 0 0;">
-          <h2 style="margin: 0;">${statusEmoji} Leave ${status}</h2>
-        </div>
-        <div style="background: white; padding: 20px; border-radius: 0 0 8px 8px;">
-          <p><strong>Leave Type:</strong> ${leave.leaveType}</p>
-          <p><strong>Dates:</strong> ${new Date(leave.startDate).toLocaleDateString()} → ${new Date(leave.endDate).toLocaleDateString()}</p>
-          <p><strong>Status:</strong> ${status}</p>
-          ${reason ? `<p><strong>Reason:</strong> ${reason}</p>` : ''}
-          <br />
-          <a href="${process.env.FRONTEND_URL || 'http://localhost:3001'}/employee/leave" style="background: #3b82f6; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">View My Leaves</a>
-        </div>
-      </div>
-    `;
+    const html = `<div style="font-family: Arial; padding: 20px;"><h2>Leave ${status}</h2><p>Type: ${leave.leaveType}</p>${reason ? `<p>Reason: ${reason}</p>` : ''}</div>`;
     await this.sendEmail(to, `[TechLink Assist] Leave ${status}`, html);
   }
 
   async sendWelcomeEmail(to: string, user: any, tempPassword: string): Promise<void> {
-    const html = `
-      <div style="font-family: Arial; max-width: 600px; margin: 0 auto; background: #f5f5f5; padding: 20px;">
-        <div style="background: #1e293b; color: white; padding: 20px; border-radius: 8px 8px 0 0;">
-          <h2 style="margin: 0;">👋 Welcome to TechLink Assist</h2>
-        </div>
-        <div style="background: white; padding: 20px; border-radius: 0 0 8px 8px;">
-          <p>Hi ${user.firstName},</p>
-          <p>Your account has been created. Here are your login details:</p>
-          <p><strong>Email:</strong> ${user.email}</p>
-          <p><strong>Password:</strong> ${tempPassword}</p>
-          <p style="color: red;">⚠️ Please change your password after first login.</p>
-          <br />
-          <a href="${process.env.FRONTEND_URL || 'http://localhost:3001'}/login" style="background: #3b82f6; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">Login Now</a>
-        </div>
-      </div>
-    `;
+    const html = `<div style="font-family: Arial; padding: 20px;"><h2>Welcome ${user.firstName}</h2><p>Email: ${user.email}</p><p>Password: ${tempPassword}</p></div>`;
     await this.sendEmail(to, '[TechLink Assist] Welcome! Your account is ready', html);
   }
 }
-

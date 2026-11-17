@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import CompanySettings from '../../../components/CompanySettings';
+import EmailSmtpSettings from '../../../components/EmailSmtpSettings';
 import ProfileContent from '../../../components/ProfileContent';
 import BillingPanel from '../../../components/BillingPanel';
 import AttendanceSettings from '../../../components/AttendanceSettings';
@@ -10,7 +11,7 @@ import AbsenceHalfDaySettings from '../../../components/AbsenceHalfDaySettings';
 import LanguageSettings from '../../../components/LanguageSettings';
 import { useLang } from '../../../lib/i18n';
 
-const TABS = ['general', 'profile', 'billing', 'attendance', 'language'] as const;
+const TABS = ['general', 'email', 'profile', 'billing', 'attendance', 'language'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function SettingsPage() {
@@ -39,11 +40,14 @@ export default function SettingsPage() {
 
       <div className="flex flex-wrap gap-2 mb-6">
         {TABS.map((x) => (
-          <button key={x} onClick={() => go(x)} className={tabCls(x)}>{t('settings.tab.' + x)}</button>
+          <button key={x} onClick={() => go(x)} className={tabCls(x)}>
+            {x === 'email' ? 'Email / SMTP' : t('settings.tab.' + x)}
+          </button>
         ))}
       </div>
 
       {tab === 'general' && <CompanySettings />}
+      {tab === 'email' && <EmailSmtpSettings />}
       {tab === 'profile' && <ProfileContent />}
       {tab === 'billing' && <BillingPanel />}
       {tab === 'attendance' && (

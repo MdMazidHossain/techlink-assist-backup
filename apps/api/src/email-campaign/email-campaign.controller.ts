@@ -31,7 +31,7 @@ export class EmailCampaignController {
 
   @Post(':id/send')
   send(@Req() req: Request & { user: any }, @Param('id') id: string) {
-    return this.service.sendCampaign(req.user.tenantId, id);
+    return this.service.sendCampaign(req.user.tenantId, id, req.user);
   }
 
   @Delete(':id')
