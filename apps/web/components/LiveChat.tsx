@@ -18,8 +18,10 @@ export default function LiveChat({ ticketId, userId, userName }: ChatProps) {
   const typingTimeoutRef = useRef<any>(null);
 
   useEffect(() => {
-    const socket = io('/api/chat', {
-      transports: ['websocket'],
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+    const socket = io(apiUrl + '/chat', {
+      transports: ['websocket', 'polling'],
+      withCredentials: true,
     });
 
     socketRef.current = socket;
@@ -158,3 +160,5 @@ export default function LiveChat({ ticketId, userId, userName }: ChatProps) {
     </div>
   );
 }
+
+
