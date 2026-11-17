@@ -54,8 +54,8 @@ export class AttendanceRequestsService {
       await this.prisma.attendance.update({
         where: { id: existing.id },
         data: {
-          clockIn: req.requestedClockIn ? new Date(`${req.date}T${req.requestedClockIn}:00`) : undefined,
-          clockOut: req.requestedClockOut ? new Date(`${req.date}T${req.requestedClockOut}:00`) : undefined,
+          clockIn: req.requestedClockIn ? new Date(`${req.date}T${req.requestedClockIn}:00`) : new Date(),
+          clockOut: req.requestedClockOut ? new Date(`${req.date}T${req.requestedClockOut}:00`) : new Date(),
         },
       });
     } else {
@@ -64,8 +64,8 @@ export class AttendanceRequestsService {
           tenantId,
           userId: req.userId,
           date: req.date,
-          clockIn: req.requestedClockIn ? new Date(`${req.date}T${req.requestedClockIn}:00`) : undefined,
-          clockOut: req.requestedClockOut ? new Date(`${req.date}T${req.requestedClockOut}:00`) : undefined,
+          clockIn: req.requestedClockIn ? new Date(`${req.date}T${req.requestedClockIn}:00`) : new Date(),
+          clockOut: req.requestedClockOut ? new Date(`${req.date}T${req.requestedClockOut}:00`) : new Date(),
         },
       });
     }

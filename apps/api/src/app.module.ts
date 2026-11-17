@@ -36,7 +36,7 @@ import { RecruitmentModule } from './recruitment/recruitment.module';
 @Module({
   
 imports: [
-    AttendanceRequestsModule,
+    AttendanceRequestModule,
     RecruitmentModule,
     PrismaModule,
     AttendanceRequestModule,
