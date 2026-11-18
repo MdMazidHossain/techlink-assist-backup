@@ -882,6 +882,14 @@ model Attendance {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
+  // GPS location saved when the employee holds Check-In / Check-Out (all optional)
+  clockInLocation  String?
+  clockInLat       Float?
+  clockInLng       Float?
+  clockOutLocation String?
+  clockOutLat      Float?
+  clockOutLng      Float?
+
   @@unique([userId, date])
   @@index([tenantId, date])
 }

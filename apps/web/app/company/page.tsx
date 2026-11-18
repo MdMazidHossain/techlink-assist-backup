@@ -7,8 +7,10 @@ export default function CompanyDashboard() {
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    const iv = setInterval(() => { if (!document.hidden) setTick((n) => n + 1); }, 30000);
-    return () => clearInterval(iv);
+    const iv = setInterval(() => { if (!document.hidden) setTick((n) => n + 1); }, 15000);
+    const onVisible = () => { if (!document.hidden) setTick((n) => n + 1); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
   const [error, setError] = useState('');
 

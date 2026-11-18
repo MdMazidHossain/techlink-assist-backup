@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { envSiteUrl } from "../lib/siteUrl";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -11,16 +12,22 @@ const geistMono = localFont({
   variable: "--font-geist-mono",
 });
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3001";
+const SITE_URL = envSiteUrl();
+const HAS_REAL_URL = !/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(SITE_URL);
+const SITE_NAME = "TechLink Assist";
+const TITLE = "TechLink Assist - IT Operations Platform";
+const DESCRIPTION =
+  "TechLink Assist is an all-in-one platform for IT companies: helpdesk tickets, assets, inventory, employees, attendance, payroll, SLA and billing.";
+const SHORT_DESCRIPTION =
+  "Tickets, assets, employees, HR, payroll and billing in one platform for IT companies.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
+  ...(HAS_REAL_URL ? { metadataBase: new URL(SITE_URL) } : {}),
   title: {
-    default: "TechLink Assist - IT Operations Platform",
+    default: TITLE,
     template: "%s | TechLink Assist",
   },
-  description:
-    "TechLink Assist is an all-in-one platform for IT companies: helpdesk tickets, assets, inventory, employees, attendance, payroll, SLA and billing.",
+  description: DESCRIPTION,
   keywords: [
     "TechLink Assist",
     "IT helpdesk software",
@@ -33,23 +40,30 @@ export const metadata: Metadata = {
     "ITSM Bangladesh",
     "IT operations platform",
   ],
-  applicationName: "TechLink Assist",
-  authors: [{ name: "TechLink Assist" }],
-  alternates: { canonical: "/" },
-  robots: { index: true, follow: true },
+  applicationName: SITE_NAME,
+  authors: [{ name: SITE_NAME }],
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
   openGraph: {
     type: "website",
-    url: "/",
-    siteName: "TechLink Assist",
-    title: "TechLink Assist - IT Operations Platform",
-    description:
-      "Tickets, assets, employees, HR, payroll and billing in one platform for IT companies.",
+    siteName: SITE_NAME,
+    locale: "en_US",
+    title: TITLE,
+    description: SHORT_DESCRIPTION,
   },
   twitter: {
     card: "summary_large_image",
-    title: "TechLink Assist - IT Operations Platform",
-    description:
-      "Tickets, assets, employees, HR, payroll and billing in one platform for IT companies.",
+    title: TITLE,
+    description: SHORT_DESCRIPTION,
   },
 };
 
@@ -59,6 +73,31 @@ export const viewport: Viewport = {
   themeColor: "#030712",
 };
 
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: SITE_NAME,
+    description: DESCRIPTION,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    ...(HAS_REAL_URL ? { url: SITE_URL } : {}),
+    publisher: {
+      "@type": "Organization",
+      name: SITE_NAME,
+      email: "techlinkassist.info67@gmail.com",
+      address: { "@type": "PostalAddress", addressLocality: "Dhaka", addressCountry: "BD" },
+      ...(HAS_REAL_URL ? { url: SITE_URL } : {}),
+    },
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: SITE_NAME,
+    ...(HAS_REAL_URL ? { url: SITE_URL } : {}),
+  },
+];
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -67,6 +106,10 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+        />
         {children}
       </body>
     </html>

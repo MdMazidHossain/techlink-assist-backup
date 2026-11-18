@@ -1,11 +1,13 @@
-import type { MetadataRoute } from "next";
+import type { MetadataRoute } from 'next';
+import { getSiteUrl } from '../lib/siteUrl';
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3001";
+export const dynamic = 'force-dynamic';
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const site = await getSiteUrl();
   const now = new Date();
   return [
-    { url: SITE_URL + "/", lastModified: now, changeFrequency: "weekly", priority: 1 },
-    { url: SITE_URL + "/login", lastModified: now, changeFrequency: "monthly", priority: 0.5 },
+    { url: site + '/', lastModified: now, changeFrequency: 'weekly', priority: 1 },
+    { url: site + '/login', lastModified: now, changeFrequency: 'monthly', priority: 0.6 },
   ];
 }

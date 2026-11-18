@@ -587,6 +587,25 @@ export class AttendanceService {
     return { message: 'Holiday deleted' };
   }
 
+  // Optional GPS location sent by the browser with clock in / clock out
+  private locFields(prefix: 'clockIn' | 'clockOut', loc: any): any {
+    const out: any = {};
+    if (!loc || typeof loc !== 'object') return out;
+    const isNum = (v: any) => v !== null && v !== undefined && v !== '' && isFinite(Number(v));
+    if (isNum(loc.lat) && isNum(loc.lng)) {
+      const lat = Number(loc.lat);
+      const lng = Number(loc.lng);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        out[prefix + 'Lat'] = lat;
+        out[prefix + 'Lng'] = lng;
+      }
+    }
+    if (typeof loc.address === 'string' && loc.address.trim()) {
+      out[prefix + 'Location'] = loc.address.trim().slice(0, 300);
+    }
+    return out;
+  }
+
   // ================= CLOCK IN / OUT =================
   async getToday(tenantId: string, userId: string) {
     const settings = await this.getSettings(tenantId);
@@ -611,7 +630,7 @@ export class AttendanceService {
     };
   }
 
-  async clockIn(tenantId: string, userId: string) {
+  async clockIn(tenantId: string, userId: string, loc?: any) {
     const settings = await this.getSettings(tenantId);
     const sched = await this.getSchedule(settings, userId);
     const now = new Date();
@@ -638,7 +657,7 @@ export class AttendanceService {
 
     try {
       const createdAtt = await this.prisma.attendance.create({
-        data: { tenantId, userId, date, clockIn: now, isLate, lateMinutes },
+        data: { tenantId, userId, date, clockIn: now, isLate, lateMinutes, ...this.locFields('clockIn', loc) },
       });
       if (isLate) await this.notifyLate(tenantId, userId, date, lateMinutes);
       return createdAtt;
@@ -648,7 +667,7 @@ export class AttendanceService {
     }
   }
 
-  async clockOut(tenantId: string, userId: string) {
+  async clockOut(tenantId: string, userId: string, loc?: any) {
     const settings = await this.getSettings(tenantId);
     const sched = await this.getSchedule(settings, userId);
     const now = new Date();
@@ -668,7 +687,7 @@ export class AttendanceService {
     const worked = Math.max(0, Math.round((now.getTime() - open.clockIn.getTime()) / 60000));
     return this.prisma.attendance.update({
       where: { id: open.id },
-      data: { clockOut: now, workedMinutes: worked },
+      data: { clockOut: now, workedMinutes: worked, ...this.locFields('clockOut', loc) },
     });
   }
 
@@ -823,6 +842,12 @@ export class AttendanceService {
           workedMinutes: ed && ed.clockIn && ed.clockOut ? Math.max(0, Math.round((new Date(ed.clockOut).getTime() - new Date(ed.clockIn).getTime()) / 60000)) : (att ? att.workedMinutes : 0),
           edited: !!ed,
           note: ed ? ed.note : null,
+          clockInLocation: att ? att.clockInLocation : null,
+          clockOutLocation: att ? att.clockOutLocation : null,
+          clockInLat: att ? att.clockInLat : null,
+          clockInLng: att ? att.clockInLng : null,
+          clockOutLat: att ? att.clockOutLat : null,
+          clockOutLng: att ? att.clockOutLng : null,
         };
       });
 
@@ -871,6 +896,12 @@ export class AttendanceService {
         workedMinutes: day ? day.workedMinutes : 0,
         edited: day ? !!day.edited : false,
         note: day ? day.note : null,
+        clockInLocation: day ? day.clockInLocation : null,
+        clockOutLocation: day ? day.clockOutLocation : null,
+        clockInLat: day ? day.clockInLat : null,
+        clockInLng: day ? day.clockInLng : null,
+        clockOutLat: day ? day.clockOutLat : null,
+        clockOutLng: day ? day.clockOutLng : null,
       };
     });
 

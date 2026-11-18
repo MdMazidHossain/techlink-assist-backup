@@ -109,14 +109,14 @@ export class AttendanceController {
 
   @Post('clock-in')
   @RequirePermissions('USE_ATTENDANCE')
-  clockIn(@Req() req: AuthReq) {
-    return this.service.clockIn(req.user.tenantId, req.user.userId);
+  clockIn(@Req() req: AuthReq, @Body() data: any) {
+    return this.service.clockIn(req.user.tenantId, req.user.userId, data ? data.location : undefined);
   }
 
   @Post('clock-out')
   @RequirePermissions('USE_ATTENDANCE')
-  clockOut(@Req() req: AuthReq) {
-    return this.service.clockOut(req.user.tenantId, req.user.userId);
+  clockOut(@Req() req: AuthReq, @Body() data: any) {
+    return this.service.clockOut(req.user.tenantId, req.user.userId, data ? data.location : undefined);
   }
 
   @Get('my')

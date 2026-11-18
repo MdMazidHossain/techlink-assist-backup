@@ -61,8 +61,10 @@ export default function NotificationBell() {
   useEffect(() => {
     if (!mounted) return;
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => { if (!document.hidden) fetchNotifications(); }, 15000);
+    const onVisible = () => { if (!document.hidden) fetchNotifications(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', onVisible); };
   }, [mounted, fetchNotifications]);
 
   // Close on outside click (the dropdown panel is rendered in a portal,

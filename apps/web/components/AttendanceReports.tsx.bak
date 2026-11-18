@@ -1,0 +1,320 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { api, todayString, currentMonthString, formatTime, formatMinutes, STATUS_STYLES, STATUS_LABELS } from './hrApi';
+
+const EDIT_STATUSES = [
+  { value: 'PRESENT', label: 'Present' },
+  { value: 'LATE', label: 'Late' },
+  { value: 'ABSENT', label: 'Absent' },
+  { value: 'ON_LEAVE', label: 'On Leave (paid)' },
+  { value: 'UNPAID_LEAVE', label: 'Unpaid Leave' },
+];
+
+function toHM(iso: any): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+export default function AttendanceReports({ canEdit = false }: { canEdit?: boolean }) {
+  const [tab, setTab] = useState<'daily' | 'monthly'>('daily');
+  const [date, setDate] = useState(todayString());
+  const [month, setMonth] = useState(currentMonthString());
+  const [daily, setDaily] = useState<any>(null);
+  const [monthly, setMonthly] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [editing, setEditing] = useState<any>(null);
+  const [editError, setEditError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState('');
+
+  const downloadReport = async (format: 'csv' | 'pdf') => {
+    setError('');
+    setDownloading(format);
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        window.location.href = '/login';
+        return;
+      }
+      const base = process.env.NEXT_PUBLIC_API_URL ?? '/api';
+      const query = tab === 'daily' ? 'daily?date=' + date : 'monthly?month=' + month;
+      const res = await fetch(base + '/attendance/export/' + query + '&format=' + format, {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      if (!res.ok) {
+        let msg = 'Download failed';
+        try {
+          const body = await res.json();
+          if (body && body.message) msg = Array.isArray(body.message) ? body.message.join(', ') : body.message;
+        } catch {}
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'attendance-' + tab + '-' + (tab === 'daily' ? date : month) + '.' + format;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setError(e.message || 'Download failed');
+    } finally {
+      setDownloading('');
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      setLoading(true);
+      setError('');
+      try {
+        if (tab === 'daily') {
+          const d = await api('/attendance/report/daily?date=' + date);
+          if (!cancelled) setDaily(d);
+        } else {
+          const m = await api('/attendance/report/monthly?month=' + month);
+          if (!cancelled) setMonthly(m);
+        }
+      } catch (e: any) {
+        if (!cancelled) setError(e.message || 'Failed to load report');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [tab, date, month, reload]);
+
+  const openEdit = (r: any) => {
+    setEditError('');
+    const known = EDIT_STATUSES.some((s) => s.value === r.status);
+    setEditing({
+      userId: r.userId,
+      name: r.name,
+      date: daily.date,
+      status: known ? r.status : 'PRESENT',
+      clockIn: toHM(r.clockIn),
+      clockOut: toHM(r.clockOut),
+      note: r.note || '',
+      edited: !!r.edited,
+    });
+  };
+
+  const saveEdit = async () => {
+    setEditError('');
+    setSaving(true);
+    try {
+      await api('/attendance/edit', {
+        method: 'PUT',
+        body: JSON.stringify({
+          userId: editing.userId,
+          date: editing.date,
+          status: editing.status,
+          clockIn: editing.clockIn || null,
+          clockOut: editing.clockOut || null,
+          note: editing.note || null,
+        }),
+      });
+      setEditing(null);
+      setReload(reload + 1);
+    } catch (e: any) {
+      setEditError(e.message || 'Failed to save');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const resetEdit = async () => {
+    if (!confirm('Remove the manual edit and go back to the automatic status?')) return;
+    setEditError('');
+    setSaving(true);
+    try {
+      await api('/attendance/edit/' + editing.userId + '/' + editing.date, { method: 'DELETE' });
+      setEditing(null);
+      setReload(reload + 1);
+    } catch (e: any) {
+      setEditError(e.message || 'Failed to reset');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex flex-wrap gap-2 items-center mb-4">
+        <button onClick={() => setTab('daily')} className={`px-4 py-2 rounded-lg text-sm font-semibold ${tab === 'daily' ? 'bg-blue-600' : 'bg-slate-700 hover:bg-slate-600'}`}>Daily Report</button>
+        <button onClick={() => setTab('monthly')} className={`px-4 py-2 rounded-lg text-sm font-semibold ${tab === 'monthly' ? 'bg-blue-600' : 'bg-slate-700 hover:bg-slate-600'}`}>Monthly Report</button>
+        {tab === 'daily' ? (
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm" />
+        ) : (
+          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm" />
+        )}
+              <div className="flex gap-2 ml-auto">
+          <button
+            onClick={() => downloadReport('csv')}
+            disabled={downloading !== '' || loading}
+            className="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg text-sm font-semibold disabled:opacity-50"
+          >
+            {downloading === 'csv' ? 'Preparing...' : '📥 Download Excel'}
+          </button>
+          <button
+            onClick={() => downloadReport('pdf')}
+            disabled={downloading !== '' || loading}
+            className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-sm font-semibold disabled:opacity-50"
+          >
+            {downloading === 'pdf' ? 'Preparing...' : '📄 Download PDF'}
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="bg-red-500/20 border border-red-500 text-red-400 p-3 rounded-lg mb-4 text-sm">{error}</div>}
+      {loading && <p className="text-slate-400 mb-3">Loading...</p>}
+
+      {tab === 'daily' && daily && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+            <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+              <p className="text-xs text-slate-400">Present</p>
+              <p className="text-2xl font-bold text-green-400">{daily.counts.present}</p>
+            </div>
+            <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+              <p className="text-xs text-slate-400">Late</p>
+              <p className="text-2xl font-bold text-yellow-400">{daily.counts.late}</p>
+            </div>
+            <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+              <p className="text-xs text-slate-400">Absent</p>
+              <p className="text-2xl font-bold text-red-400">{daily.counts.absent}</p>
+            </div>
+            <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+              <p className="text-xs text-slate-400">On Leave</p>
+              <p className="text-2xl font-bold text-blue-400">{daily.counts.onLeave}</p>
+            </div>
+          </div>
+
+          <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="bg-slate-700">
+                <tr>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Designation</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Clock In</th>
+                  <th className="px-4 py-3">Clock Out</th>
+                  <th className="px-4 py-3">Late by</th>
+                  <th className="px-4 py-3">Worked</th>
+                  {canEdit && <th className="px-4 py-3">Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {daily.rows.length === 0 && (
+                  <tr><td colSpan={canEdit ? 8 : 7} className="px-4 py-6 text-slate-400 text-center">No employees found.</td></tr>
+                )}
+                {daily.rows.map((r: any) => (
+                  <tr key={r.userId} className="border-t border-slate-700">
+                    <td className="px-4 py-3 text-sm">{r.name}<p className="text-xs text-slate-500">{(r.shiftName ? r.shiftName + ' | ' : '') + r.email}</p></td>
+                    <td className="px-4 py-3 text-sm">{r.designation || '-'}</td>
+                    <td className="px-4 py-3">
+                      <span className={`px-2 py-1 rounded text-xs font-semibold ${STATUS_STYLES[r.status] || ''}`}>{STATUS_LABELS[r.status] || r.status}</span>
+                      {r.edited && <span className="ml-2 text-[10px] text-orange-400">edited</span>}
+                    </td>
+                    <td className="px-4 py-3 text-sm">{formatTime(r.clockIn)}</td>
+                    <td className="px-4 py-3 text-sm">{formatTime(r.clockOut)}</td>
+                    <td className="px-4 py-3 text-sm">{r.lateMinutes ? r.lateMinutes + ' min' : '-'}</td>
+                    <td className="px-4 py-3 text-sm">{formatMinutes(r.workedMinutes)}</td>
+                    {canEdit && (
+                      <td className="px-4 py-3">
+                        <button onClick={() => openEdit(r)} className="px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs font-semibold">Edit</button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {tab === 'monthly' && monthly && (
+        <>
+          <p className="text-sm text-slate-400 mb-3">
+            Default working days: <span className="text-white font-semibold">{monthly.totalWorkingDays}</span>
+            {' '}| Holidays: <span className="text-white font-semibold">{monthly.holidays.length}</span>
+          </p>
+          <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="bg-slate-700">
+                <tr>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Working days</th>
+                  <th className="px-4 py-3">Present</th>
+                  <th className="px-4 py-3">Late</th>
+                  <th className="px-4 py-3">On Leave</th>
+                  <th className="px-4 py-3">Unpaid Leave</th>
+                  <th className="px-4 py-3">Absent</th>
+                </tr>
+              </thead>
+              <tbody>
+                {monthly.users.length === 0 && (
+                  <tr><td colSpan={7} className="px-4 py-6 text-slate-400 text-center">No employees found.</td></tr>
+                )}
+                {monthly.users.map((u: any) => (
+                  <tr key={u.userId} className="border-t border-slate-700">
+                    <td className="px-4 py-3 text-sm">{u.name}<p className="text-xs text-slate-500">{(u.shiftName ? u.shiftName + ' | ' : '') + (u.designation || u.email)}</p></td>
+                    <td className="px-4 py-3 text-sm">{u.totalWorkingDays}</td>
+                    <td className="px-4 py-3 text-sm text-green-400">{u.summary.present}</td>
+                    <td className="px-4 py-3 text-sm text-yellow-400">{u.summary.late}</td>
+                    <td className="px-4 py-3 text-sm text-blue-400">{u.summary.onLeave}</td>
+                    <td className="px-4 py-3 text-sm text-purple-400">{u.summary.unpaidLeave}</td>
+                    <td className="px-4 py-3 text-sm text-red-400">{u.summary.absent}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {editing && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-800 border border-slate-700 rounded-xl p-6 max-w-md w-full">
+            <h3 className="text-xl font-bold mb-1">Edit attendance</h3>
+            <p className="text-sm text-slate-400 mb-4">{editing.name} - {editing.date}</p>
+
+            {editError && <div className="bg-red-500/20 border border-red-500 text-red-400 p-3 rounded-lg mb-4 text-sm">{editError}</div>}
+
+            <label className="block text-sm font-medium mb-2">Status</label>
+            <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value })} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg mb-4">
+              {EDIT_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </select>
+
+            <div className="grid grid-cols-2 gap-3 mb-4">
+              <div>
+                <label className="block text-sm font-medium mb-2">Clock In (optional)</label>
+                <input type="time" value={editing.clockIn} onChange={(e) => setEditing({ ...editing, clockIn: e.target.value })} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-2">Clock Out (optional)</label>
+                <input type="time" value={editing.clockOut} onChange={(e) => setEditing({ ...editing, clockOut: e.target.value })} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg" />
+              </div>
+            </div>
+
+            <label className="block text-sm font-medium mb-2">Note (optional)</label>
+            <input type="text" value={editing.note} onChange={(e) => setEditing({ ...editing, note: e.target.value })} placeholder="Reason for the change" className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg mb-5" />
+
+            <div className="flex flex-wrap gap-2">
+              <button onClick={saveEdit} disabled={saving} className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-500 rounded-lg font-semibold disabled:opacity-50">{saving ? 'Saving...' : 'Save'}</button>
+              {editing.edited && <button onClick={resetEdit} disabled={saving} className="px-4 py-2 bg-orange-600 hover:bg-orange-500 rounded-lg font-semibold disabled:opacity-50">Reset to automatic</button>}
+              <button onClick={() => setEditing(null)} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg font-semibold">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

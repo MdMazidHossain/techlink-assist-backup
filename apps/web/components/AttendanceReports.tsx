@@ -206,6 +206,7 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Clock In</th>
                   <th className="px-4 py-3">Clock Out</th>
+                  <th className="px-4 py-3">Location</th>
                   <th className="px-4 py-3">Late by</th>
                   <th className="px-4 py-3">Worked</th>
                   {canEdit && <th className="px-4 py-3">Actions</th>}
@@ -213,7 +214,7 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
               </thead>
               <tbody>
                 {daily.rows.length === 0 && (
-                  <tr><td colSpan={canEdit ? 8 : 7} className="px-4 py-6 text-slate-400 text-center">No employees found.</td></tr>
+                  <tr><td colSpan={canEdit ? 9 : 8} className="px-4 py-6 text-slate-400 text-center">No employees found.</td></tr>
                 )}
                 {daily.rows.map((r: any) => (
                   <tr key={r.userId} className="border-t border-slate-700">
@@ -225,6 +226,14 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
                     </td>
                     <td className="px-4 py-3 text-sm">{formatTime(r.clockIn)}</td>
                     <td className="px-4 py-3 text-sm">{formatTime(r.clockOut)}</td>
+                    <td className="px-4 py-3 text-xs text-slate-300 max-w-[220px]">
+                      {r.clockInLocation || r.clockOutLocation ? (
+                        <div>
+                          {r.clockInLocation && <p className="break-words" title={r.clockInLocation}>{'In: ' + r.clockInLocation}</p>}
+                          {r.clockOutLocation && <p className="break-words text-slate-400" title={r.clockOutLocation}>{'Out: ' + r.clockOutLocation}</p>}
+                        </div>
+                      ) : '-'}
+                    </td>
                     <td className="px-4 py-3 text-sm">{r.lateMinutes ? r.lateMinutes + ' min' : '-'}</td>
                     <td className="px-4 py-3 text-sm">{formatMinutes(r.workedMinutes)}</td>
                     {canEdit && (

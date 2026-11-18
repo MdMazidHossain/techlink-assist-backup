@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import HoldPunchCard from '../../components/HoldPunchCard';
 
 export default function EmployeeDashboard() {
   const [user, setUser] = useState<any>(null);
@@ -8,8 +9,10 @@ export default function EmployeeDashboard() {
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    const iv = setInterval(() => { if (!document.hidden) setTick((n) => n + 1); }, 30000);
-    return () => clearInterval(iv);
+    const iv = setInterval(() => { if (!document.hidden) setTick((n) => n + 1); }, 15000);
+    const onVisible = () => { if (!document.hidden) setTick((n) => n + 1); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
   const [error, setError] = useState('');
 
@@ -48,6 +51,9 @@ export default function EmployeeDashboard() {
         <h2 className="text-2xl md:text-3xl font-bold">My Dashboard</h2>
         <p className="text-slate-400 mt-1 text-sm md:text-base">Welcome, {user?.email}</p>
       </div>
+
+      {/* Check-In / Check-Out (press and hold 3 seconds) */}
+      <HoldPunchCard />
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">

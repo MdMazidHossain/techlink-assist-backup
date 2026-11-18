@@ -1,16 +1,19 @@
-import type { MetadataRoute } from "next";
+import type { MetadataRoute } from 'next';
+import { getSiteUrl } from '../lib/siteUrl';
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3001";
+export const dynamic = 'force-dynamic';
 
-export default function robots(): MetadataRoute.Robots {
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  const site = await getSiteUrl();
   return {
     rules: [
       {
-        userAgent: "*",
-        allow: "/",
-        disallow: ["/api/", "/company/", "/employee/", "/technician/", "/superadmin/", "/profile"],
+        userAgent: '*',
+        allow: ['/', '/login', '/register'],
+        disallow: ['/employee', '/company', '/superadmin', '/technician', '/api'],
       },
     ],
-    sitemap: SITE_URL + "/sitemap.xml",
+    sitemap: site + '/sitemap.xml',
+    host: site,
   };
 }
