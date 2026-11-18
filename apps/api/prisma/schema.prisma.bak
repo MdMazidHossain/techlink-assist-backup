@@ -138,7 +138,13 @@ model Tenant {
   address            String?
   subscriptionPlanId String?
   subscriptionPlan   SubscriptionPlan? @relation(fields: [subscriptionPlanId], references: [id])
-  subscriptionEndsAt DateTime?
+    subscriptionEndsAt DateTime?
+  smtpHost           String?
+  smtpPort           Int?              @default(587)
+  smtpSecure         Boolean           @default(false)
+  smtpUser           String?
+  smtpPass           String?
+  smtpFrom           String?
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
@@ -638,6 +644,7 @@ model LeaveRequest {
   userEmail       String
   leaveType       String
   reminderSentAt  DateTime?
+  isHalfDay       Boolean     @default(false)
   startDate       DateTime
   endDate         DateTime
   reason          String
@@ -1002,10 +1009,10 @@ model LeaveBalance {
   leavePolicyId  String
   leavePolicy    LeavePolicy @relation(fields: [leavePolicyId], references: [id], onDelete: Cascade)
   year           Int
-  allocated      Int         @default(0)
-  carriedForward Int         @default(0)
-  used           Int         @default(0)
-  remaining      Int         @default(0)
+  allocated      Float         @default(0)
+  carriedForward Float         @default(0)
+  used           Float         @default(0)
+  remaining      Float         @default(0)
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
 
@@ -1069,4 +1076,43 @@ model InterviewEmailTemplate {
   body      String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+
+model AttendanceCorrectionRequest {
+  id                String    @id @default(uuid())
+  tenantId          String
+  userId            String
+  userName          String
+  userEmail         String
+  date              String
+  requestedClockIn  String?
+  requestedClockOut String?
+  reason            String
+  status            String    @default("PENDING")
+  reviewedById      String?
+  reviewedAt        DateTime?
+  reviewNote        String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([tenantId, status])
+  @@index([userId])
+}
+
+model PayrollAdjustment {
+  id               String   @id @default(uuid())
+  tenantId         String
+  userId           String
+  month            String
+  absenceDeduction Float?
+  lateDeduction    Float?
+  halfDayDeduction Float?
+  reason           String
+  editedById       String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([userId, month])
+  @@index([tenantId, month])
 }

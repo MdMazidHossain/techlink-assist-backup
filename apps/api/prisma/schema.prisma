@@ -167,6 +167,7 @@ model Tenant {
   serviceCatalogs   ServiceCatalog[]
   serviceRequests   ServiceRequest[]
   leaveRequests     LeaveRequest[]
+  supervisors       Supervisor[]
   leavePolicies     LeavePolicy[]
   leaveBalances     LeaveBalance[]
   inventoryItems    InventoryItem[]
@@ -658,6 +659,14 @@ model LeaveRequest {
   @@index([tenantId])
   @@index([userId])
   @@index([status])
+  supervisorId     String?
+  supervisor       Supervisor? @relation(fields: [supervisorId], references: [id], onDelete: SetNull)
+  supervisorStatus String      @default("NONE")
+  hrStatus         String      @default("PENDING")
+  supervisorNote   String?
+  hrNote           String?
+
+  @@index([supervisorId])
 }
 
 enum StockTransactionType {
@@ -1115,4 +1124,17 @@ model PayrollAdjustment {
 
   @@unique([userId, month])
   @@index([tenantId, month])
+}
+
+model Supervisor {
+  id            String         @id @default(uuid())
+  tenantId      String
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name          String
+  email         String
+  createdAt     DateTime       @default(now())
+  leaveRequests LeaveRequest[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
 }

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../../../components/hrApi';
+import SupervisorManager from '../../../components/SupervisorManager';
 
 const EMPTY_FORM = {
   id: '',
@@ -156,6 +157,8 @@ export default function LeavePolicyPage() {
           </table>
         </div>
       )}
+
+      <SupervisorManager />
 
       {form && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">

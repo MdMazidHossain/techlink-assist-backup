@@ -5,6 +5,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { AttendanceService } from '../attendance/attendance.service';
 import { LeavePolicyService } from './leave-policy.service';
 import { LeaveBalanceService } from './leave-balance.service';
+import { EmailService } from '../email/email.service';
+import { LeaveAccessService } from './leave-access.service';
 
 function ymdOf(d: any): string {
   return new Date(d).toISOString().slice(0, 10);
@@ -23,13 +25,13 @@ export class LeaveService {
     private attendance: AttendanceService,
     private policies: LeavePolicyService,
     private balances: LeaveBalanceService,
+    private mailer: EmailService,
+    private access: LeaveAccessService,
   ) {}
 
   private async canApprove(user: any): Promise<boolean> {
-    if (user.role === 'COMPANY_ADMIN' || user.role === 'SUPER_ADMIN') return true;
-    const u = await this.prisma.user.findUnique({ where: { id: user.userId }, select: { permissions: true } });
-    const perms: any[] = u && Array.isArray(u.permissions) ? (u.permissions as any[]) : [];
-    return perms.includes('approve_leave');
+    // Company Owner + users with the approve_leave permission (any role)
+    return this.access.canApprove(user);
   }
 
   // enableLeaveNotifications = false  ->  no leave notifications at all
@@ -56,16 +58,120 @@ export class LeaveService {
     return map;
   }
 
+  // ===== SUPERVISOR_FLOW_PATCHED: supervisor + HR notification / email helpers =====
+  private escHtml(s: any): string {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  private mailHtml(title: string, lines: string[], linkPath: string): string {
+    const base = process.env.FRONTEND_URL || 'http://localhost:3001';
+    const body = lines.map((l) => '<p style="margin:6px 0;">' + this.escHtml(l) + '</p>').join('');
+    return (
+      '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #0f172a; padding: 20px;">' +
+      '<div style="background: #1e293b; color: #ffffff; padding: 16px 20px; border-radius: 8px 8px 0 0;"><h2 style="margin:0;">' + this.escHtml(title) + '</h2></div>' +
+      '<div style="background: #1e293b; color: #e2e8f0; padding: 20px; border-radius: 0 0 8px 8px;">' + body +
+      '<p style="margin-top:16px;"><a href="' + base + linkPath + '" style="background:#3b82f6;color:#ffffff;padding:10px 20px;text-decoration:none;border-radius:5px;display:inline-block;">Open</a></p>' +
+      '</div></div>'
+    );
+  }
+
+  private async safeMail(tenantId: string, to: string, subject: string, html: string) {
+    try {
+      if (!to) return;
+      await this.mailer.sendTenantEmail({ tenantId, to, subject, html });
+    } catch (e: any) {
+      console.error('Leave email failed:', e);
+    }
+  }
+
+  // Company Owner + everyone with the approve_leave permission
+  private async hrUsers(tenantId: string) {
+    return this.access.approvers(tenantId);
+  }
+
+  // Employee applied: Supervisor + HR get Email + Notification
+  private async notifyNewLeave(tenantId: string, user: any, leave: any, typeName: string, supervisor: any) {
+    const range = ymdOf(leave.startDate) + ' to ' + ymdOf(leave.endDate);
+    const lines = [
+      leave.userName + ' applied for ' + typeName,
+      'Dates: ' + range,
+      'Reason: ' + leave.reason,
+    ];
+
+    const hr = await this.hrUsers(tenantId);
+    for (const h of hr) {
+      if (h.id === user.userId) continue;
+      const hrLink = h.role === 'COMPANY_ADMIN' ? '/company/leave' : '/employee/leave-approvals';
+      await this.safeNotify(tenantId, h.id, 'New Leave Request', leave.userName + ' requested ' + typeName + ' (' + range + ')', hrLink);
+      // The Company Owner is never emailed, only notified in the app
+      if (!h.isOwner) {
+        await this.safeMail(tenantId, h.email, '[TechLink Assist] New Leave Request', this.mailHtml('New Leave Request', lines, hrLink));
+      }
+    }
+
+    if (supervisor) {
+      const supUser = await this.prisma.user.findFirst({
+        where: { tenantId, status: 'ACTIVE', email: { equals: supervisor.email, mode: 'insensitive' } },
+        select: { id: true },
+      });
+      if (supUser && supUser.id !== user.userId) {
+        await this.safeNotify(tenantId, supUser.id, 'Leave Approval Needed', leave.userName + ' requested ' + typeName + ' (' + range + ')', '/employee/supervisor-approvals');
+      }
+      const supHtml = this.mailHtml('Leave Approval Needed', lines, '/employee/supervisor-approvals');
+      await this.safeMail(tenantId, supervisor.email, '[TechLink Assist] Leave Approval Needed', supHtml);
+    }
+  }
+
+  // HR approve / reject: Employee gets Email (notification is sent separately)
+  private async mailEmployee(tenantId: string, leave: any, typeName: string, outcome: string, note: string) {
+    const approved = outcome === 'APPROVED';
+    const range = ymdOf(leave.startDate) + ' to ' + ymdOf(leave.endDate);
+    const lines: string[] = [
+      approved ? 'Your leave has been approved.' : 'Your leave request was rejected.',
+      'Type: ' + typeName,
+      'Dates: ' + range,
+    ];
+    if (approved) {
+      lines.push('\u0986\u09AA\u09A8\u09BE\u09B0 \u099B\u09C1\u099F\u09BF \u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964');
+    } else {
+      if (note) lines.push('Reason: ' + note);
+      lines.push('\u0986\u09AA\u09A8\u09BE\u09B0 \u099B\u09C1\u099F\u09BF \u09AC\u09BE\u09A4\u09BF\u09B2 \u0995\u09B0\u09BE \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964');
+    }
+    const html = this.mailHtml(approved ? 'Leave Approved' : 'Leave Rejected', lines, '/employee/leave');
+    await this.safeMail(tenantId, leave.userEmail, '[TechLink Assist] Leave ' + (approved ? 'Approved' : 'Rejected'), html);
+  }
+
   async getAll(tenantId: string, user: any) {
     const approver = await this.canApprove(user);
     const where: any = { tenantId };
     if (!approver) where.userId = user.userId;
-    const rows = await this.prisma.leaveRequest.findMany({ where, orderBy: { createdAt: 'desc' } });
+    const rows = await this.prisma.leaveRequest.findMany({ where, include: { supervisor: true }, orderBy: { createdAt: 'desc' } });
     const names = await this.typeNames(tenantId);
 
     const out: any[] = [];
     for (const r of rows) {
-      const item: any = { ...r, leaveTypeName: names.get(r.leaveType) || prettyType(r.leaveType) };
+      // WD_PATCHED
+      let workingDays: number | undefined = undefined;
+      try {
+        const wd = await this.attendance.calculateWorkingDays(tenantId, r.userId, ymdOf(r.startDate), ymdOf(r.endDate));
+        workingDays = r.isHalfDay ? 0.5 : wd.total;
+      } catch (e: any) {}
+      const item: any = { ...r, leaveTypeName: names.get(r.leaveType) || prettyType(r.leaveType), workingDays };
+      if (!approver) {
+        const supRej = r.status === 'PENDING' && (r as any).supervisorStatus === 'REJECTED';
+        if (supRej) {
+          item.status = 'REJECTED';
+          item.rejectionReason = (r as any).supervisorNote || r.rejectionReason;
+        }
+        delete item.supervisor;
+        delete item.supervisorId;
+        delete item.supervisorStatus;
+        delete item.supervisorNote;
+      }
       if (approver && r.status === 'PENDING') {
         try {
           item.balance = await this.balances.snapshot(tenantId, r);
@@ -81,6 +187,7 @@ export class LeaveService {
   async getMine(tenantId: string, user: any) {
     const rows = await this.prisma.leaveRequest.findMany({
       where: { tenantId, userId: user.userId },
+      include: { supervisor: true },
       orderBy: { createdAt: 'desc' },
     });
     const names = await this.typeNames(tenantId);
@@ -93,7 +200,16 @@ export class LeaveService {
       } catch (e: any) {
         workingDays = undefined;
       }
-      out.push({ ...r, leaveTypeName: names.get(r.leaveType) || prettyType(r.leaveType), workingDays });
+      const { supervisor, supervisorId, supervisorStatus, supervisorNote, ...rest } = r as any;
+      // Supervisor Approve stays hidden (PENDING). Supervisor Reject is shown as REJECTED.
+      const supRej = r.status === 'PENDING' && supervisorStatus === 'REJECTED';
+      out.push({
+        ...rest,
+        status: supRej ? 'REJECTED' : r.status,
+        rejectionReason: supRej ? (supervisorNote || r.rejectionReason) : r.rejectionReason,
+        leaveTypeName: names.get(r.leaveType) || prettyType(r.leaveType),
+        workingDays,
+      });
     }
     return out;
   }
@@ -128,6 +244,7 @@ export class LeaveService {
         tenantId,
         userId: user.userId,
         status: { in: ['PENDING', 'APPROVED'] },
+        NOT: { status: 'PENDING', supervisorStatus: 'REJECTED' },
         startDate: { lte: end },
         endDate: { gte: start },
       },
@@ -136,6 +253,17 @@ export class LeaveService {
       throw new BadRequestException(
         'You already have a pending or approved leave request that overlaps these dates (' + ymdOf(overlap.startDate) + ' to ' + ymdOf(overlap.endDate) + ')',
       );
+    }
+
+    // Supervisor: required only when the company has created supervisors
+    const supCount = await this.prisma.supervisor.count({ where: { tenantId } });
+    let supervisor: any = null;
+    const supId = data && data.supervisorId ? String(data.supervisorId) : '';
+    if (supId) {
+      supervisor = await this.prisma.supervisor.findFirst({ where: { id: supId, tenantId } });
+      if (!supervisor) throw new BadRequestException('Selected supervisor was not found');
+    } else if (supCount > 0) {
+      throw new BadRequestException('Please select a supervisor');
     }
 
     // NOTE: no balance check here on purpose. The admin decides on approval.
@@ -150,6 +278,8 @@ export class LeaveService {
         endDate: end,
         isHalfDay,
         reason,
+        supervisorId: supervisor ? supervisor.id : null,
+        supervisorStatus: supervisor ? 'PENDING' : 'NONE',
       },
     });
 
@@ -163,19 +293,9 @@ export class LeaveService {
       changes: { leaveType, startDate: ymdOf(start), endDate: ymdOf(end) },
     });
 
-    const admins = await this.prisma.user.findMany({
-      where: { tenantId, role: 'COMPANY_ADMIN', status: 'ACTIVE', id: { not: user.userId } },
-      select: { id: true },
-    });
-    for (const a of admins) {
-      await this.safeNotify(
-        tenantId,
-        a.id,
-        'New Leave Request',
-        leave.userName + ' requested ' + policy.name + ' (' + ymdOf(start) + ' to ' + ymdOf(end) + ')',
-        '/company/leave',
-      );
-    }
+    // Notifications and emails for new requests are sent by notifyNewLeave() below.
+
+    await this.notifyNewLeave(tenantId, user, leave, policy.name, supervisor);
 
     return leave;
   }
@@ -188,7 +308,7 @@ export class LeaveService {
 
     const updated = await this.prisma.leaveRequest.update({
       where: { id },
-      data: { status: 'APPROVED', approvedById: user.userId, approvedAt: new Date() },
+      data: { status: 'APPROVED', approvedById: user.userId, approvedAt: new Date(), hrStatus: 'APPROVED' },
     });
 
     let sync: any = null;
@@ -231,6 +351,8 @@ export class LeaveService {
       '/employee/leave',
     );
 
+    await this.mailEmployee(tenantId, leave, name, 'APPROVED', '');
+
     return updated;
   }
 
@@ -244,7 +366,7 @@ export class LeaveService {
 
     const updated = await this.prisma.leaveRequest.update({
       where: { id },
-      data: { status: 'REJECTED', approvedById: user.userId, rejectionReason: why },
+      data: { status: 'REJECTED', approvedById: user.userId, rejectionReason: why, hrStatus: 'REJECTED', hrNote: why },
     });
 
     await this.audit.log({
@@ -265,6 +387,8 @@ export class LeaveService {
       'Your ' + name + ' request was rejected. Reason: ' + why,
       '/employee/leave',
     );
+
+    await this.mailEmployee(tenantId, leave, name, 'REJECTED', why);
 
     return updated;
   }

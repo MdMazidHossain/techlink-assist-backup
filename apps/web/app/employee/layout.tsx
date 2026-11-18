@@ -30,6 +30,12 @@ const LINKS: NavLink[] = [
   { href: '/employee/devices', icon: '\u{1F5A5}\uFE0F', key: 'nav.devices', permission: 'view_devices' },
 ];
 
+// shown only to people whose email is in the company's supervisor list
+const SUP_LINK: NavLink = { href: '/employee/supervisor-approvals', icon: '\u2705', key: 'nav.supervisorApprovals', permission: null, custom: 'supervisor' };
+
+// shown only to people who can decide leave (Company Owner or the approve_leave permission)
+const HR_LINK: NavLink = { href: '/employee/leave-approvals', icon: '\u{1F3D6}\uFE0F', key: 'nav.leaveApprovals', permission: null, custom: 'hr' };
+
 // pages that are not in the sidebar but still need a permission
 const EXTRA_GUARDS: { href: string; permission: string }[] = [
   { href: '/employee/attendance-reports', permission: 'VIEW_ATTENDANCE_REPORTS' },
@@ -49,6 +55,18 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
   const [isOpen, setIsOpen] = useState(false);
   const { loading, permissions, hasPermission, isAdmin } = usePermissions();
   const { t } = useLang();
+  const [access, setAccess] = useState<any>(null);
+  const isSupervisor = !!(access && access.isSupervisor);
+  const canApproveLeave = !!(access && access.canApproveLeave);
+
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    fetch('/api/supervisors/me/access', { headers: { Authorization: 'Bearer ' + token } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && typeof d === 'object') setAccess(d); })
+      .catch(() => {});
+  }, []);
 
   const canSee = (link: NavLink): boolean => {
     if (link.permission === null) return true;
@@ -59,7 +77,7 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
     return link.permission.split('|').some((p: string) => hasPermission(p));
   };
 
-  const visibleLinks = LINKS.filter(canSee);
+  const visibleLinks = [...LINKS.filter(canSee), ...(canApproveLeave ? [HR_LINK] : []), ...(isSupervisor ? [SUP_LINK] : [])];
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -77,6 +95,8 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
   if (match && !canSee(match)) blocked = true;
   const extra = EXTRA_GUARDS.find((g) => path === g.href || path.startsWith(g.href + '/'));
   if (extra && !isAdmin() && !hasPermission(extra.permission)) blocked = true;
+  if (access && path.startsWith('/employee/leave-approvals') && !access.canApproveLeave) blocked = true;
+  if (access && path.startsWith('/employee/supervisor-approvals') && !access.isSupervisor) blocked = true;
 
   return (
     <div className="min-h-screen bg-slate-900 text-white">
@@ -106,7 +126,7 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
                 pathname === link.href ? 'bg-blue-600 font-medium text-white' : 'hover:bg-slate-700 text-slate-300'
               }`}
             >
-              {link.icon} {t(link.key)}
+              {link.icon} {link.custom === 'supervisor' ? 'Supervisor Approvals' : link.custom === 'hr' ? 'Leave Approvals (HR)' : t(link.key)}
             </Link>
           ))}
         </nav>

@@ -15,6 +15,8 @@ export default function LeavePage() {
   const [preview, setPreview] = useState<any>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [halfDay, setHalfDay] = useState(false);
+  const [supervisors, setSupervisors] = useState<any[]>([]);
+  const [supervisorId, setSupervisorId] = useState('');
 
   useEffect(() => {
     if (halfDay) setFormData((f) => (f.endDate === f.startDate ? f : { ...f, endDate: f.startDate }));
@@ -23,13 +25,15 @@ export default function LeavePage() {
   const load = async () => {
     if (!localStorage.getItem('token')) { window.location.href = '/login'; return; }
     try {
-      const [l, t] = await Promise.all([
+      const [l, t, sv] = await Promise.all([
         api('/leave/my').catch(() => []),
         api('/leave-policy/types').catch(() => []),
+        api('/supervisors').catch(() => []),
       ]);
       const list = Array.isArray(t) ? t : [];
       setLeaves(Array.isArray(l) ? l : []);
       setTypes(list);
+      setSupervisors(Array.isArray(sv) ? sv : []);
       setFormData((f) => (f.leaveType || list.length === 0 ? f : { ...f, leaveType: list[0].leaveType }));
     } finally {
       setLoading(false);
@@ -61,14 +65,19 @@ export default function LeavePage() {
       setErrorMsg('End date must be after start date');
       return;
     }
+    if (supervisors.length > 0 && !supervisorId) {
+      setErrorMsg('Please select a supervisor');
+      return;
+    }
 
     setSubmitting(true);
     try {
-      await api('/leave', { method: 'POST', body: JSON.stringify(halfDay ? { ...formData, endDate: formData.startDate, isHalfDay: true } : formData) });
+      await api('/leave', { method: 'POST', body: JSON.stringify({ ...(halfDay ? { ...formData, endDate: formData.startDate, isHalfDay: true } : formData), supervisorId: supervisorId || undefined }) });
       setSuccessMsg('Leave request submitted!');
       setFormData({ leaveType: types.length > 0 ? types[0].leaveType : '', startDate: '', endDate: '', reason: '' });
       setShowForm(false);
       setHalfDay(false);
+      setSupervisorId('');
       load();
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to submit leave request');
@@ -144,7 +153,18 @@ export default function LeavePage() {
             </div>
           </div>
           <div>
-            <label className="flex items-center gap-2 mb-4 cursor-pointer text-sm"><input type="checkbox" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} className="w-4 h-4" /> Half-day leave (0.5 day, one date only)</label>
+            {supervisors.length > 0 && (
+              <div className="mb-4">
+                <label className="block text-sm font-medium mb-2">Select Supervisor *</label>
+                <select value={supervisorId} onChange={(e) => setSupervisorId(e.target.value)} required className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg">
+                  <option value="">-- Select Supervisor --</option>
+                  {supervisors.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name} ({s.email})</option>
+                  ))}
+                </select>
+              </div>
+            )}
+<label className="flex items-center gap-2 mb-4 cursor-pointer text-sm"><input type="checkbox" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} className="w-4 h-4" /> Half-day leave (0.5 day, one date only)</label>
             <label className="block text-sm font-medium mb-2">Reason *</label>
             <textarea value={formData.reason} onChange={(e) => setFormData({ ...formData, reason: e.target.value })} required rows={3} className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg" placeholder="Why do you need leave?" />
           </div>
