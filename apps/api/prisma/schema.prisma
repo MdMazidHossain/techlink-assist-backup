@@ -145,6 +145,15 @@ model Tenant {
   smtpUser           String?
   smtpPass           String?
   smtpFrom           String?
+
+  // Plan preset and the modules this company may use (controlled by the Super Admin)
+  planType           String            @default("CORPORATE_OFFICE")
+  enabledModules     Json?
+  ispPackages        IspPackage[]
+  ispSubscribers     IspSubscriber[]
+  ispInvoices        IspInvoice[]
+  ispRouters         IspRouter[]
+  ispOlts            IspOlt[]
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
@@ -1144,5 +1153,111 @@ model Supervisor {
   leaveRequests LeaveRequest[]
 
   @@unique([tenantId, email])
+  @@index([tenantId])
+}
+
+// ================= ISP & NETWORK (Phase 2) =================
+model IspPackage {
+  id              String          @id @default(uuid())
+  tenantId        String
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name            String
+  bandwidthMbps   Int
+  mikrotikProfile String?
+  monthlyPrice    Float
+  createdAt       DateTime        @default(now())
+  subscribers     IspSubscriber[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model IspSubscriber {
+  id            String       @id @default(uuid())
+  tenantId      String
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  packageId     String
+  ispPackage    IspPackage   @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  routerId      String?
+  name          String
+  phone         String
+  email         String?
+  address       String?
+  zone          String?
+  subZone       String?
+  pppoeUsername String?
+  pppoePassword String?
+  staticIp      String?
+  onuMac        String?
+  oltPort       String?
+  gpsLat        Float?
+  gpsLng        Float?
+  status        String       @default("ACTIVE")
+  billingDay    Int          @default(1)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  invoices      IspInvoice[]
+
+  @@unique([tenantId, pppoeUsername])
+  @@index([tenantId, status])
+  @@index([tenantId, zone])
+}
+
+model IspInvoice {
+  id            String        @id @default(uuid())
+  tenantId      String
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscriberId  String
+  subscriber    IspSubscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  billingMonth  String
+  amount        Float
+  status        String        @default("UNPAID")
+  paymentMethod String?
+  paidAt        DateTime?
+  createdAt     DateTime      @default(now())
+
+  @@unique([subscriberId, billingMonth])
+  @@index([tenantId, billingMonth])
+  @@index([tenantId, status])
+}
+
+// ================= ISP & NETWORK (Phase 3) =================
+model IspRouter {
+  id            String    @id @default(uuid())
+  tenantId      String
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name          String
+  ipAddress     String
+  apiPort       Int       @default(8728)
+  username      String
+  password      String?
+  simulation    Boolean   @default(false)
+  status        String    @default("UNKNOWN")
+  lastCheckedAt DateTime?
+  lastMessage   String?
+  createdAt     DateTime  @default(now())
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model IspOlt {
+  id            String    @id @default(uuid())
+  tenantId      String
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name          String
+  ipAddress     String
+  brand         String
+  totalPonPorts Int       @default(8)
+  simulation    Boolean   @default(false)
+  status        String    @default("UNKNOWN")
+  lastPingAt    DateTime?
+  lastMessage   String?
+  onuActive     Int?
+  onuOffline    Int?
+  onuLowSignal  Int?
+  createdAt     DateTime  @default(now())
+
+  @@unique([tenantId, name])
   @@index([tenantId])
 }

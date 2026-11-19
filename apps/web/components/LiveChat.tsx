@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useModules } from '../lib/useModules';
 
 const POLL_MS = 3000;
 const MAX_LEN = 2000;
@@ -26,7 +27,7 @@ function stamp(iso: string): string {
   return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { day: '2-digit', month: 'short' }) + ' ' + t;
 }
 
-export default function LiveChat({ ticketId, userId, userName }: { ticketId: string; userId?: string; userName?: string }) {
+function LiveChatInner({ ticketId, userId, userName }: { ticketId: string; userId?: string; userName?: string }) {
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [text, setText] = useState('');
   const [firstLoad, setFirstLoad] = useState(true);
@@ -176,4 +177,11 @@ export default function LiveChat({ ticketId, userId, userName }: { ticketId: str
       </div>
     </div>
   );
+}
+
+
+export default function LiveChat(props: { ticketId: string; userId?: string; userName?: string }) {
+  const { has } = useModules();
+  if (!has('LIVE_CHAT')) return null;
+  return <LiveChatInner {...props} />;
 }

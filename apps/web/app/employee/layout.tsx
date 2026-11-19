@@ -6,6 +6,7 @@ import NotificationBell from '../../components/NotificationBell';
 import AvatarMenu from '../../components/AvatarMenu';
 import { usePermissions } from '../../lib/usePermissions';
 import { useLang } from '../../lib/i18n';
+import { useModules, moduleForPath } from '../../lib/useModules';
 
 type NavLink = { href: string; icon: string; key: string; permission: string | null; custom?: string };
 
@@ -55,6 +56,7 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
   const [isOpen, setIsOpen] = useState(false);
   const { loading, permissions, hasPermission, isAdmin } = usePermissions();
   const { t } = useLang();
+  const { has } = useModules();
   const [access, setAccess] = useState<any>(null);
   const isSupervisor = !!(access && access.isSupervisor);
   const canApproveLeave = !!(access && access.canApproveLeave);
@@ -69,6 +71,8 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
   }, []);
 
   const canSee = (link: NavLink): boolean => {
+    const mod = moduleForPath(link.href);
+    if (mod && !has(mod)) return false;
     if (link.permission === null) return true;
     if (isAdmin()) return true;
     if (link.custom === 'payslip') {

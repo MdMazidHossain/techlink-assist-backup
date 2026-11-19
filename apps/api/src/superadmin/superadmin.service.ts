@@ -1,4 +1,5 @@
 import { Injectable, ConflictException, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { PLAN_TYPES, PRESET_MODULES, normalizeModules } from '../modules/modules.constants';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DEFAULT_BASE_PERMISSIONS } from '../auth/permissions.constants';
@@ -178,6 +179,8 @@ export class SuperAdminService {
         address: tenant.address,
         subscriptionPlanId: tenant.subscriptionPlanId,
         subscriptionEndsAt: tenant.subscriptionEndsAt,
+        planType: (tenant as any).planType,
+        enabledModules: (tenant as any).enabledModules,
         createdAt: tenant.createdAt,
         plan: tenant.subscriptionPlan
           ? {
@@ -203,6 +206,24 @@ export class SuperAdminService {
       },
       users,
     };
+  }
+
+  // plan type + enabled modules (Super Admin "Access & Permissions")
+  private moduleFields(data: any): any {
+    const out: any = {};
+    if (!data) return out;
+    if (data.planType !== undefined && data.planType !== null && data.planType !== '') {
+      const p = String(data.planType).trim();
+      if (PLAN_TYPES.indexOf(p) === -1) throw new BadRequestException('Invalid plan type');
+      out.planType = p;
+    }
+    if (data.enabledModules !== undefined) {
+      if (!Array.isArray(data.enabledModules)) throw new BadRequestException('enabledModules must be a list');
+      out.enabledModules = normalizeModules(data.enabledModules);
+    } else if (out.planType && PRESET_MODULES[out.planType]) {
+      out.enabledModules = PRESET_MODULES[out.planType].slice();
+    }
+    return out;
   }
 
   async createTenant(data: any, actor?: any) {
@@ -235,6 +256,7 @@ export class SuperAdminService {
             status: 'ACTIVE',
             subscriptionPlanId: validPlanId,
             subscriptionEndsAt: validPlanId ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) : null,
+            ...this.moduleFields(data),
           },
         });
 
@@ -324,6 +346,12 @@ export class SuperAdminService {
         upd.subscriptionEndsAt = d;
       }
       changed.push('subscriptionEndsAt');
+    }
+
+    if (data.planType !== undefined || data.enabledModules !== undefined) {
+      const mf = this.moduleFields(data);
+      if (mf.planType !== undefined && mf.planType !== (tenant as any).planType) { upd.planType = mf.planType; changed.push('planType'); }
+      if (mf.enabledModules !== undefined) { upd.enabledModules = mf.enabledModules; changed.push('enabledModules'); }
     }
 
     // Company Admin (the oldest Company Admin of this company)

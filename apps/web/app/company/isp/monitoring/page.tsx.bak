@@ -1,0 +1,6 @@
+'use client';
+import IspComingSoon from '../../../../components/IspComingSoon';
+
+export default function Page() {
+  return <IspComingSoon title="Router & OLT Monitoring" text="The Network Health dashboard with Online/Offline status for routers and OLTs comes in the next phase." />;
+}

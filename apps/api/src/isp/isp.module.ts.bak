@@ -1,0 +1,9 @@
+import { Module } from '@nestjs/common';
+import { IspPackagesController } from './isp-packages.controller';
+import { IspSubscribersController } from './isp-subscribers.controller';
+import { IspBillingController } from './isp-billing.controller';
+
+@Module({
+  controllers: [IspPackagesController, IspSubscribersController, IspBillingController],
+})
+export class IspModule {}

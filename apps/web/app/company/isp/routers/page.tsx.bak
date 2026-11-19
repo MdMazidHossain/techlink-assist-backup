@@ -1,0 +1,6 @@
+'use client';
+import IspComingSoon from '../../../../components/IspComingSoon';
+
+export default function Page() {
+  return <IspComingSoon title="MikroTik Routers" text="Add MikroTik routers, test the connection and enable or disable a subscriber PPPoE line with one click. This comes in the next phase." />;
+}

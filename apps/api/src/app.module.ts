@@ -32,10 +32,14 @@ import { ProfileModule } from './profile/profile.module';
 import { CompanyModule } from './company/company.module';
 
 import { RecruitmentModule } from './recruitment/recruitment.module';
+import { ModulesModule } from './modules/modules.module';
+import { IspModule } from './isp/isp.module';
 
 @Module({
   
 imports: [
+    ModulesModule,
+    IspModule,
     AttendanceRequestModule,
     RecruitmentModule,
     PrismaModule,

@@ -1,10 +1,13 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../../lib/api';
+import ModulePicker from '../../../components/ModulePicker';
+import { presetModules, resolveModules } from '../../../lib/modules';
 
 const EMPTY_CREATE = {
   name: '', subdomain: '', adminEmail: '', adminPassword: '',
   adminFirstName: '', adminLastName: '', subscriptionPlanId: '',
+  planType: 'CORPORATE_OFFICE', enabledModules: presetModules('CORPORATE_OFFICE'),
 };
 
 const INPUT = 'px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg w-full';
@@ -122,6 +125,8 @@ export default function CompaniesPage() {
         subdomain: d.tenant.subdomain,
         subscriptionPlanId: d.tenant.subscriptionPlanId || '',
         status: d.tenant.status,
+        planType: d.tenant.planType || 'CORPORATE_OFFICE',
+        enabledModules: resolveModules(d.tenant.planType, d.tenant.enabledModules),
         adminExists: !!d.admin,
         adminEmail: d.admin ? d.admin.email : '',
         adminPassword: '',
@@ -143,6 +148,8 @@ export default function CompaniesPage() {
         subdomain: editForm.subdomain,
         status: editForm.status,
         subscriptionPlanId: editForm.subscriptionPlanId,
+        planType: editForm.planType,
+        enabledModules: editForm.enabledModules,
       };
       if (editForm.adminExists) {
         body.adminEmail = editForm.adminEmail;
@@ -231,6 +238,13 @@ export default function CompaniesPage() {
               ))}
             </select>
           </div>
+          <div className="mt-4">
+            <ModulePicker
+              planType={formData.planType}
+              modules={formData.enabledModules}
+              onChange={(pt, mods) => setFormData({ ...formData, planType: pt, enabledModules: mods })}
+            />
+          </div>
           <button type="submit" disabled={creating} className="mt-4 px-6 py-2 bg-green-600 hover:bg-green-500 rounded-lg font-semibold disabled:opacity-50">
             {creating ? 'Creating...' : 'Create Company + Admin'}
           </button>
@@ -317,6 +331,12 @@ export default function CompaniesPage() {
                     </select>
                   </div>
                 </div>
+
+                <ModulePicker
+                  planType={editForm.planType}
+                  modules={editForm.enabledModules}
+                  onChange={(pt, mods) => setEditForm({ ...editForm, planType: pt, enabledModules: mods })}
+                />
 
                 <div className="border-t border-slate-700 pt-4">
                   <p className="text-sm font-semibold mb-3">Company Admin</p>

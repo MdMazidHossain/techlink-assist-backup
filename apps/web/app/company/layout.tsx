@@ -3,11 +3,14 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import Sidebar from '../../components/Sidebar';
 import { useAccess, isCompanyPathAllowed } from '../../lib/useAccess';
+import { useModules, moduleForPath } from '../../lib/useModules';
 
 export default function CompanyLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '';
   const { access } = useAccess();
-  const blocked = !isCompanyPathAllowed(access, pathname);
+  const { has } = useModules();
+  const mod = moduleForPath(pathname);
+  const blocked = !isCompanyPathAllowed(access, pathname) || (!!mod && !has(mod));
 
   return (
     <div className="min-h-screen bg-slate-900 text-white flex">

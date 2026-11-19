@@ -6,6 +6,7 @@ import NotificationBell from '../../components/NotificationBell';
 import AvatarMenu from '../../components/AvatarMenu';
 import { usePermissions } from '../../lib/usePermissions';
 import { useLang } from '../../lib/i18n';
+import { useModules, moduleForPath } from '../../lib/useModules';
 
 const LINKS = [
   { href: '/technician', icon: '📊', key: 'nav.myDashboard', permission: null as string | null },
@@ -35,8 +36,11 @@ export default function TechnicianLayout({ children }: { children: React.ReactNo
   const [isOpen, setIsOpen] = useState(false);
   const { loading, hasPermission, isAdmin } = usePermissions();
   const { t } = useLang();
+  const { has } = useModules();
 
   const visibleLinks = LINKS.filter((link) => {
+    const mod = moduleForPath(link.href);
+    if (mod && !has(mod)) return false;
     if (link.permission === null) return true;
     if (isAdmin()) return true;
     return hasPermission(link.permission);
