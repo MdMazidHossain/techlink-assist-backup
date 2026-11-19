@@ -1,13 +1,10 @@
-import type { MetadataRoute } from 'next';
-import { getSiteUrl } from '../lib/siteUrl';
+import { MetadataRoute } from "next";
+import { envSiteUrl } from "../lib/siteUrl";
 
-export const dynamic = 'force-dynamic';
-
-export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const site = await getSiteUrl();
-  const now = new Date();
+export default function sitemap(): MetadataRoute.Sitemap {
+  const baseUrl = envSiteUrl();
   return [
-    { url: site + '/', lastModified: now, changeFrequency: 'weekly', priority: 1 },
-    { url: site + '/login', lastModified: now, changeFrequency: 'monthly', priority: 0.6 },
+    { url: baseUrl, lastModified: new Date(), changeFrequency: "weekly", priority: 1 },
+    { url: `${baseUrl}/login`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.8 },
   ];
 }

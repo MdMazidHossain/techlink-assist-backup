@@ -22,6 +22,9 @@ const SHORT_DESCRIPTION =
   "Tickets, assets, employees, HR, payroll and billing in one platform for IT companies.";
 
 export const metadata: Metadata = {
+  verification: {
+    google: "dMYigPoYekD-3x7rKvzxvm6DhEK2z8eB82FYtRz2OPc",
+  },
   ...(HAS_REAL_URL ? { metadataBase: new URL(SITE_URL) } : {}),
   title: {
     default: TITLE,

@@ -1,19 +1,14 @@
-import type { MetadataRoute } from 'next';
-import { getSiteUrl } from '../lib/siteUrl';
+import { MetadataRoute } from "next";
+import { envSiteUrl } from "../lib/siteUrl";
 
-export const dynamic = 'force-dynamic';
-
-export default async function robots(): Promise<MetadataRoute.Robots> {
-  const site = await getSiteUrl();
+export default function robots(): MetadataRoute.Robots {
+  const baseUrl = envSiteUrl();
   return {
-    rules: [
-      {
-        userAgent: '*',
-        allow: ['/', '/login', '/register'],
-        disallow: ['/employee', '/company', '/superadmin', '/technician', '/api'],
-      },
-    ],
-    sitemap: site + '/sitemap.xml',
-    host: site,
+    rules: {
+      userAgent: "*",
+      allow: ["/", "/login", "/careers/"],
+      disallow: ["/dashboard/", "/admin/", "/super-admin/", "/api/"],
+    },
+    sitemap: `${baseUrl}/sitemap.xml`,
   };
 }
