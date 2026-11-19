@@ -125,6 +125,18 @@ export class AttendanceController {
     return this.service.getMyMonth(req.user.tenantId, req.user.userId, month);
   }
 
+  // ----- One employee, whole month (HR "View Details") -----
+  @Get('employee/:userId/monthly')
+  @RequirePermissions('VIEW_ATTENDANCE_REPORTS')
+  employeeMonthly(
+    @Req() req: AuthReq,
+    @Param('userId') userId: string,
+    @Query('month') month?: string,
+    @Query('year') year?: string,
+  ) {
+    return this.service.getEmployeeMonth(req.user.tenantId, userId, month, year);
+  }
+
   // ----- Reports -----
   @Get('report/daily')
   @RequirePermissions('VIEW_ATTENDANCE_REPORTS')

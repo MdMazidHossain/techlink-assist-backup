@@ -1,164 +1,179 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import { io, Socket } from 'socket.io-client';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-interface ChatProps {
+const POLL_MS = 3000;
+const MAX_LEN = 2000;
+
+type ChatMsg = {
+  id: string;
   ticketId: string;
-  userId: string;
-  userName: string;
+  senderId: string;
+  senderName: string;
+  message: string;
+  isRead?: boolean;
+  createdAt: string;
+};
+
+function errorFrom(body: any, fallback: string): string {
+  if (body && body.message) return Array.isArray(body.message) ? body.message.join(', ') : String(body.message);
+  return fallback;
 }
 
-export default function LiveChat({ ticketId, userId, userName }: ChatProps) {
-  const [messages, setMessages] = useState<any[]>([]);
-  const [newMessage, setNewMessage] = useState('');
-  const [typingUsers, setTypingUsers] = useState<string[]>([]);
-  const [isConnected, setIsConnected] = useState(false);
-  const socketRef = useRef<Socket | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const typingTimeoutRef = useRef<any>(null);
+function stamp(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { day: '2-digit', month: 'short' }) + ' ' + t;
+}
+
+export default function LiveChat({ ticketId, userId, userName }: { ticketId: string; userId?: string; userName?: string }) {
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [text, setText] = useState('');
+  const [firstLoad, setFirstLoad] = useState(true);
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const stickRef = useRef(true);
+  const lastKeyRef = useRef('');
+
+  const load = useCallback(async () => {
+    if (!ticketId) return;
+    const token = localStorage.getItem('token');
+    if (!token) { window.location.href = '/login'; return; }
+    try {
+      const res = await fetch('/api/chat/messages/' + ticketId, {
+        headers: { Authorization: 'Bearer ' + token },
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        let body: any = null;
+        try { body = await res.json(); } catch (e) { body = null; }
+        throw new Error(errorFrom(body, 'Could not load chat (' + res.status + ')'));
+      }
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        const key = data.length + ':' + (data.length ? data[data.length - 1].id : '');
+        if (key !== lastKeyRef.current) {
+          lastKeyRef.current = key;
+          setMessages(data);
+        }
+      }
+      setError('');
+    } catch (e: any) {
+      setError(e && e.message ? e.message : 'Could not load chat');
+    } finally {
+      setFirstLoad(false);
+    }
+  }, [ticketId]);
 
   useEffect(() => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-    const socket = io(apiUrl + '/chat', {
-      transports: ['websocket', 'polling'],
-      withCredentials: true,
-    });
-
-    socketRef.current = socket;
-
-    socket.on('connect', () => {
-      setIsConnected(true);
-      socket.emit('join_ticket', { ticketId, userId, userName });
-    });
-
-    socket.on('chat_history', (history: any[]) => {
-      setMessages(history);
-    });
-
-    socket.on('new_message', (msg: any) => {
-      setMessages((prev) => [...prev, msg]);
-      // Auto mark as read
-      socket.emit('mark_read', { ticketId });
-    });
-
-    socket.on('user_joined', (data: any) => {
-      // Optional: show join notification
-    });
-
-    socket.on('user_typing', (data: { userName: string }) => {
-      setTypingUsers((prev) => prev.includes(data.userName) ? prev : [...prev, data.userName]);
-    });
-
-    socket.on('user_stop_typing', () => {
-      setTypingUsers([]);
-    });
-
-    socket.on('messages_read', () => {
-      // Reload messages
-    });
-
-    socket.on('disconnect', () => {
-      setIsConnected(false);
-    });
-
-    return () => {
-      socket.emit('leave_ticket', { ticketId });
-      socket.disconnect();
-    };
-  }, [ticketId, userId, userName]);
+    setMessages([]);
+    setText('');
+    setError('');
+    setFirstLoad(true);
+    lastKeyRef.current = '';
+    stickRef.current = true;
+    load();
+    const iv = setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+    const onVisible = () => { if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVisible); };
+  }, [ticketId, load]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = listRef.current;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  const sendMessage = () => {
-    if (!newMessage.trim() || !socketRef.current) return;
-    socketRef.current.emit('send_message', {
-      ticketId,
-      senderId: userId,
-      senderName: userName,
-      message: newMessage,
-    });
-    setNewMessage('');
-    socketRef.current.emit('stop_typing', { ticketId });
+  const onScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
   };
 
-  const handleTyping = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setNewMessage(e.target.value);
-    if (socketRef.current) {
-      socketRef.current.emit('typing', { ticketId, userName });
-      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-      typingTimeoutRef.current = setTimeout(() => {
-        socketRef.current?.emit('stop_typing', { ticketId });
-      }, 2000);
+  const send = async () => {
+    const msg = text.trim();
+    if (!msg || sending) return;
+    const token = localStorage.getItem('token');
+    if (!token) { window.location.href = '/login'; return; }
+    setSending(true);
+    setError('');
+    try {
+      const res = await fetch('/api/chat/messages/' + ticketId, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: msg }),
+      });
+      let body: any = null;
+      try { body = await res.json(); } catch (e) { body = null; }
+      if (!res.ok) throw new Error(errorFrom(body, 'Message could not be sent (' + res.status + ')'));
+      setText('');
+      stickRef.current = true;
+      if (body && body.id) {
+        setMessages((prev) => (prev.some((m) => m.id === body.id) ? prev : [...prev, body]));
+      }
+      load();
+    } catch (e: any) {
+      setError(e && e.message ? e.message : 'Message could not be sent');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      send();
     }
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-900 rounded-lg">
-      {/* Header */}
-      <div className="flex items-center justify-between p-3 border-b border-slate-700">
-        <div className="flex items-center gap-2">
-          <h4 className="font-semibold text-white">💬 Live Chat</h4>
-          <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`}></span>
-        </div>
-        <span className="text-xs text-slate-400">{messages.length} messages</span>
+    <div className="mt-6 bg-slate-900 border border-slate-700 rounded-xl overflow-hidden text-white">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700 bg-slate-800">
+        <h4 className="font-semibold">💬 Live Chat</h4>
+        <span className={'text-xs ' + (error ? 'text-red-400' : firstLoad ? 'text-slate-400' : 'text-green-400')}>
+          {error ? '● Connection problem, retrying...' : firstLoad ? 'Connecting...' : '● Live'}
+        </span>
       </div>
 
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3 min-h-[300px] max-h-[400px]">
-        {messages.length === 0 ? (
-          <p className="text-slate-500 text-sm text-center py-8">No messages yet. Start the conversation!</p>
-        ) : (
-          messages.map((msg) => {
-            const isOwn = msg.senderId === userId;
-            return (
-              <div key={msg.id} className={`flex ${isOwn ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[75%] rounded-lg p-3 ${isOwn ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-200'}`}>
-                  {!isOwn && <p className="text-xs font-semibold text-blue-400 mb-1">{msg.senderName}</p>}
-                  <p className="text-sm whitespace-pre-wrap">{msg.message}</p>
-                  <div className="flex items-center gap-1 mt-1">
-                    <p className={`text-xs ${isOwn ? 'text-blue-200' : 'text-slate-500'}`}>
-                      {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </p>
-                    {isOwn && <span className={`text-xs ${msg.isRead ? 'text-blue-200' : 'text-blue-300'}`}>{msg.isRead ? '✓✓' : '✓'}</span>}
-                  </div>
-                </div>
+      <div ref={listRef} onScroll={onScroll} className="h-72 overflow-y-auto p-4 space-y-3">
+        {!firstLoad && messages.length === 0 && !error && (
+          <p className="text-sm text-slate-500 text-center mt-8">No messages yet. Say hello!</p>
+        )}
+        {messages.map((m) => {
+          const mine = !!userId && m.senderId === userId;
+          return (
+            <div key={m.id} className={'flex ' + (mine ? 'justify-end' : 'justify-start')}>
+              <div className={'max-w-[80%] rounded-xl px-3 py-2 ' + (mine ? 'bg-blue-600' : 'bg-slate-700')}>
+                {!mine && <p className="text-xs font-semibold text-blue-300 mb-0.5">{m.senderName}</p>}
+                <p className="text-sm whitespace-pre-wrap break-words">{m.message}</p>
+                <p className="text-[10px] text-slate-300/70 mt-1 text-right">{stamp(m.createdAt)}</p>
               </div>
-            );
-          })
-        )}
-        {typingUsers.length > 0 && (
-          <div className="text-xs text-slate-400 italic">
-            {typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing...
-          </div>
-        )}
-        <div ref={messagesEndRef} />
+            </div>
+          );
+        })}
       </div>
 
-      {/* Input */}
-      <div className="border-t border-slate-700 p-3">
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={newMessage}
-            onChange={handleTyping}
-            onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
-            placeholder={isConnected ? 'Type your message...' : 'Connecting...'}
-            disabled={!isConnected}
-            className="flex-1 px-4 py-2 bg-slate-800 border border-slate-700 rounded-lg text-white text-sm disabled:opacity-50"
-          />
-          <button
-            onClick={sendMessage}
-            disabled={!isConnected || !newMessage.trim()}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold text-sm disabled:opacity-50"
-          >
-            Send
-          </button>
-        </div>
+      {error && <div className="px-4 py-2 text-xs text-red-400 bg-red-500/10 border-t border-red-500/30">{error}</div>}
+
+      <div className="flex gap-2 p-3 border-t border-slate-700 bg-slate-800">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKeyDown}
+          maxLength={MAX_LEN}
+          rows={1}
+          placeholder={userName ? 'Type a message as ' + userName + '...' : 'Type a message...'}
+          className="flex-1 px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white resize-none focus:outline-none focus:border-blue-500"
+        />
+        <button
+          onClick={send}
+          disabled={sending || !text.trim()}
+          className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg text-sm font-semibold disabled:opacity-50"
+        >
+          {sending ? 'Sending...' : 'Send'}
+        </button>
       </div>
     </div>
   );
 }
-
-

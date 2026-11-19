@@ -936,6 +936,35 @@ export class AttendanceService {
     };
   }
 
+  // Full month detail for ONE employee (used by "View Details" in the Monthly Report)
+  async getEmployeeMonth(tenantId: string, userId: string, month?: string, year?: string) {
+    let m = String(month || '').trim();
+    if (/^\d{1,2}$/.test(m)) {
+      const y = /^\d{4}$/.test(String(year || '')) ? String(year) : (await this.todayString(tenantId)).slice(0, 4);
+      m = y + '-' + m.padStart(2, '0');
+    }
+    if (!m) m = (await this.todayString(tenantId)).slice(0, 7);
+    if (!isValidMonth(m)) throw new BadRequestException('Use month=MM&year=YYYY or month=YYYY-MM');
+
+    const data = await this.getMonthData(tenantId, m, userId);
+    const u: any = data.users[0];
+    if (!u) throw new NotFoundException('Employee not found in this company');
+    return {
+      month: m,
+      employee: {
+        userId: u.userId,
+        name: u.name,
+        email: u.email,
+        designation: u.designation,
+        department: u.department,
+        shiftName: u.shiftName,
+      },
+      totalWorkingDays: u.totalWorkingDays,
+      summary: u.summary,
+      days: u.days,
+    };
+  }
+
   async getMyMonth(tenantId: string, userId: string, month?: string) {
     const m = month || (await this.todayString(tenantId)).slice(0, 7);
     const data = await this.getMonthData(tenantId, m, userId);

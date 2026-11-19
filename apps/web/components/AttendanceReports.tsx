@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { api, todayString, currentMonthString, formatTime, formatMinutes, STATUS_STYLES, STATUS_LABELS } from './hrApi';
+import { api, todayString, currentMonthString, formatTime, formatMinutes, STATUS_STYLES, STATUS_LABELS, downloadBlob } from './hrApi';
 
 const EDIT_STATUSES = [
   { value: 'PRESENT', label: 'Present' },
@@ -29,6 +29,50 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
   const [editError, setEditError] = useState('');
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState('');
+
+  // ----- "View Details": one employee, whole month -----
+  const [detailUser, setDetailUser] = useState<any>(null);
+  const [detail, setDetail] = useState<any>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  const [detailDl, setDetailDl] = useState('');
+
+  const detailQuery = () => 'month=' + month.slice(5, 7) + '&year=' + month.slice(0, 4);
+
+  const openDetail = async (u: any) => {
+    setDetailUser(u);
+    setDetail(null);
+    setDetailError('');
+    setDetailBusy(true);
+    try {
+      const d = await api('/attendance/employee/' + u.userId + '/monthly?' + detailQuery());
+      setDetail(d);
+    } catch (e: any) {
+      setDetailError(e.message || 'Failed to load details');
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
+  const closeDetail = () => {
+    setDetailUser(null);
+    setDetail(null);
+    setDetailError('');
+  };
+
+  const downloadDetail = async (format: 'csv' | 'pdf') => {
+    if (!detailUser) return;
+    setDetailDl(format);
+    try {
+      const safe = String(detailUser.name || 'employee').replace(/[^A-Za-z0-9]+/g, '-');
+      await downloadBlob(
+        '/attendance/export/employee/' + detailUser.userId + '/monthly?' + detailQuery() + '&format=' + format,
+        'attendance-' + safe + '-' + month + '.' + format,
+      );
+    } finally {
+      setDetailDl('');
+    }
+  };
 
   const downloadReport = async (format: 'csv' | 'pdf') => {
     setError('');
@@ -266,11 +310,12 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
                   <th className="px-4 py-3">On Leave</th>
                   <th className="px-4 py-3">Unpaid Leave</th>
                   <th className="px-4 py-3">Absent</th>
+                  <th className="px-4 py-3">Details</th>
                 </tr>
               </thead>
               <tbody>
                 {monthly.users.length === 0 && (
-                  <tr><td colSpan={7} className="px-4 py-6 text-slate-400 text-center">No employees found.</td></tr>
+                  <tr><td colSpan={8} className="px-4 py-6 text-slate-400 text-center">No employees found.</td></tr>
                 )}
                 {monthly.users.map((u: any) => (
                   <tr key={u.userId} className="border-t border-slate-700">
@@ -281,12 +326,92 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
                     <td className="px-4 py-3 text-sm text-blue-400">{u.summary.onLeave}</td>
                     <td className="px-4 py-3 text-sm text-purple-400">{u.summary.unpaidLeave}</td>
                     <td className="px-4 py-3 text-sm text-red-400">{u.summary.absent}</td>
+                    <td className="px-4 py-3">
+                      <button onClick={() => openDetail(u)} className="px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs font-semibold whitespace-nowrap">View Details</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </>
+      )}
+
+      {detailUser && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-800 border border-slate-700 rounded-xl p-4 md:p-6 max-w-5xl w-full max-h-[90vh] flex flex-col">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-xl font-bold">{detailUser.name}</h3>
+                <p className="text-sm text-slate-400">{month + ' | ' + (detailUser.designation || detailUser.email)}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button onClick={() => downloadDetail('csv')} disabled={detailDl !== '' || !detail} className="px-3 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-semibold disabled:opacity-50">
+                  {detailDl === 'csv' ? 'Preparing...' : '📥 Excel'}
+                </button>
+                <button onClick={() => downloadDetail('pdf')} disabled={detailDl !== '' || !detail} className="px-3 py-2 bg-red-600 hover:bg-red-500 rounded-lg text-sm font-semibold disabled:opacity-50">
+                  {detailDl === 'pdf' ? 'Preparing...' : '📄 PDF'}
+                </button>
+                <button onClick={closeDetail} className="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-semibold">Close</button>
+              </div>
+            </div>
+
+            {detailError && <div className="bg-red-500/20 border border-red-500 text-red-400 p-3 rounded-lg mb-3 text-sm">{detailError}</div>}
+            {detailBusy && <p className="text-slate-400 mb-3">Loading...</p>}
+
+            {detail && (
+              <>
+                <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mb-4">
+                  <div className="bg-slate-900 rounded-lg p-3"><p className="text-xs text-slate-400">Present</p><p className="text-lg font-bold text-green-400">{detail.summary.present}</p></div>
+                  <div className="bg-slate-900 rounded-lg p-3"><p className="text-xs text-slate-400">Late</p><p className="text-lg font-bold text-yellow-400">{detail.summary.late}</p></div>
+                  <div className="bg-slate-900 rounded-lg p-3"><p className="text-xs text-slate-400">Absent</p><p className="text-lg font-bold text-red-400">{detail.summary.absent}</p></div>
+                  <div className="bg-slate-900 rounded-lg p-3"><p className="text-xs text-slate-400">On Leave</p><p className="text-lg font-bold text-blue-400">{detail.summary.onLeave}</p></div>
+                  <div className="bg-slate-900 rounded-lg p-3"><p className="text-xs text-slate-400">Unpaid Leave</p><p className="text-lg font-bold text-purple-400">{detail.summary.unpaidLeave}</p></div>
+                  <div className="bg-slate-900 rounded-lg p-3"><p className="text-xs text-slate-400">Total worked</p><p className="text-lg font-bold">{formatMinutes(detail.days.reduce((a: number, d: any) => a + (d.workedMinutes || 0), 0))}</p></div>
+                </div>
+
+                <div className="overflow-auto border border-slate-700 rounded-lg">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-700 sticky top-0">
+                      <tr>
+                        <th className="px-3 py-2 text-sm">Date</th>
+                        <th className="px-3 py-2 text-sm">Status</th>
+                        <th className="px-3 py-2 text-sm">Clock In</th>
+                        <th className="px-3 py-2 text-sm">Clock Out</th>
+                        <th className="px-3 py-2 text-sm">Late by</th>
+                        <th className="px-3 py-2 text-sm">Worked</th>
+                        <th className="px-3 py-2 text-sm">Location</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detail.days.map((d: any) => (
+                        <tr key={d.date} className="border-t border-slate-700">
+                          <td className="px-3 py-2 text-sm whitespace-nowrap">{d.date}<span className="text-xs text-slate-500">{' ' + new Date(d.date + 'T00:00:00').toLocaleDateString([], { weekday: 'short' })}</span></td>
+                          <td className="px-3 py-2">
+                            <span className={'px-2 py-1 rounded text-xs font-semibold ' + (STATUS_STYLES[d.status] || '')}>{STATUS_LABELS[d.status] || d.status}</span>
+                            {d.edited && <span className="ml-2 text-[10px] text-orange-400">edited</span>}
+                          </td>
+                          <td className="px-3 py-2 text-sm">{formatTime(d.clockIn)}</td>
+                          <td className="px-3 py-2 text-sm">{formatTime(d.clockOut)}</td>
+                          <td className="px-3 py-2 text-sm">{d.lateMinutes ? d.lateMinutes + ' min' : '-'}</td>
+                          <td className="px-3 py-2 text-sm">{formatMinutes(d.workedMinutes)}</td>
+                          <td className="px-3 py-2 text-xs text-slate-300 max-w-[260px]">
+                            {d.clockInLocation || d.clockOutLocation ? (
+                              <div>
+                                {d.clockInLocation && <p className="break-words">{'In: ' + d.clockInLocation}</p>}
+                                {d.clockOutLocation && <p className="break-words text-slate-400">{'Out: ' + d.clockOutLocation}</p>}
+                              </div>
+                            ) : '-'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       )}
 
       {editing && (
