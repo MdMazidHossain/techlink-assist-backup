@@ -242,6 +242,12 @@ model User {
 
   canViewLeaveBalance Boolean @default(false)
 
+  employeeId   String?
+  supervisorId String?
+  supervisor   Supervisor? @relation(fields: [supervisorId], references: [id], onDelete: SetNull)
+  @@unique([tenantId, employeeId])
+  @@index([supervisorId])
+
   @@unique([tenantId, email])
   @@index([tenantId])
   @@index([email])
@@ -1151,6 +1157,7 @@ model Supervisor {
   email         String
   createdAt     DateTime       @default(now())
   leaveRequests LeaveRequest[]
+  employees     User[]
 
   @@unique([tenantId, email])
   @@index([tenantId])

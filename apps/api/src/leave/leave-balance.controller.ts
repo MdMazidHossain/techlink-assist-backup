@@ -24,6 +24,18 @@ export class LeaveBalanceController {
     return this.service.yearBalances(req.user.tenantId, year);
   }
 
+  // month = 1..12 (month = 0 means the whole year)
+  @Get(':userId/details')
+  details(
+    @Req() req: AuthReq,
+    @Param('userId') userId: string,
+    @Query('month') month?: string,
+    @Query('year') year?: string,
+  ) {
+    this.assertAdmin(req);
+    return this.service.details(req.user.tenantId, userId, month, year);
+  }
+
   @Post(':userId/remind')
   remind(@Req() req: AuthReq, @Param('userId') userId: string, @Query('year') year?: string) {
     this.assertAdmin(req);

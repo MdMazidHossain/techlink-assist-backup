@@ -345,7 +345,8 @@ export default function EmployeesPage() {
       )}
 
       {loading ? <p className="text-slate-400">Loading...</p> : employees.length === 0 ? <p className="text-slate-400">No employees found.</p> : (
-        <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
+        <>
+        <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-slate-700">
               <tr>
@@ -395,6 +396,33 @@ export default function EmployeesPage() {
             </tbody>
           </table>
         </div>
+        <div className="md:hidden space-y-3">
+          {employees.map((emp) => {
+            const count = permCount(emp);
+            return (
+              <div key={emp.id} className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+                <div className="flex justify-between items-start gap-3 mb-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold break-words">{emp.firstName} {emp.lastName}</p>
+                    <p className="text-xs text-slate-400 break-all">{emp.email}</p>
+                  </div>
+                  <span className={`px-2 py-1 rounded text-xs font-semibold whitespace-nowrap ${getStatusBadge(emp.status)}`}>{emp.status}</span>
+                </div>
+                <div className="flex flex-wrap gap-2 mb-3 text-xs">
+                  <span className={`px-2 py-1 rounded font-semibold ${getRoleBadge(emp.role)}`}>{emp.role}</span>
+                  {emp.department?.name && <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">{emp.department.name}</span>}
+                  {emp.designation?.name && <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">{emp.designation.name}</span>}
+                  <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">{emp.role === 'COMPANY_ADMIN' ? 'Full access' : count + '/' + allPermissions.length + ' permissions'}</span>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => openEdit(emp)} className="flex-1 px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded text-sm font-semibold">Edit</button>
+                  <button onClick={() => deleteUser(emp.id)} className="flex-1 px-3 py-2 bg-red-600 hover:bg-red-500 rounded text-sm font-semibold">Delete</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </>
       )}
     </div>
   );

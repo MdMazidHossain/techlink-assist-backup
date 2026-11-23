@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Patch, Delete, Body, Param, Req, UseGuards,
+  Controller, Get, Post, Patch, Delete, Body, Param, Query, Req, UseGuards,
   ConflictException, NotFoundException, BadRequestException, ForbiddenException,
 } from '@nestjs/common';
 import { Request } from 'express';
@@ -30,6 +30,8 @@ const USER_SELECT = {
   branchId: true,
   managerId: true,
   canViewLeaveBalance: true,
+  employeeId: true,
+  supervisorId: true,
 };
 
 @Controller('users')
@@ -85,10 +87,47 @@ export class UsersController {
     return others === 0;
   }
 
+  // ---------- Employee ID / Supervisor helpers ----------
+  private cleanEmployeeId(v: any): string | null {
+    const s = String(v === undefined || v === null ? '' : v).trim();
+    if (!s) return null;
+    if (s.length > 40) throw new BadRequestException('Employee ID is too long (max 40 characters)');
+    return s;
+  }
+
+  private async assertEmployeeIdFree(tenantId: string, employeeId: string | null, exceptId?: string) {
+    if (!employeeId) return;
+    const dup = await this.prisma.user.findFirst({
+      where: { tenantId, employeeId, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      select: { id: true },
+    });
+    if (dup) throw new ConflictException('This Employee ID is already used by another employee');
+  }
+
+  private async checkSupervisor(tenantId: string, v: any): Promise<string | null> {
+    const id = String(v === undefined || v === null ? '' : v).trim();
+    if (!id) return null;
+    const s = await this.prisma.supervisor.findFirst({ where: { id, tenantId }, select: { id: true } });
+    if (!s) throw new BadRequestException('Selected supervisor was not found');
+    return s.id;
+  }
+
   // ---------- routes ----------
+  // GET /users?search=...&department=...
   @Get()
-  findAll(@Req() req: AuthReq) {
-    return this.usersService.findAll(req.user.tenantId);
+  findAll(@Req() req: AuthReq, @Query('search') search?: string, @Query('department') department?: string) {
+    return this.usersService.findAll(req.user.tenantId, search, department);
+  }
+
+  // The supervisor assigned to the logged-in user (used by the Leave Apply form)
+  @Get('me/supervisor')
+  async getMySupervisor(@Req() req: AuthReq) {
+    const me = await this.prisma.user.findUnique({
+      where: { id: req.user.userId },
+      select: { supervisor: { select: { id: true, name: true, email: true } } },
+    });
+    const total = await this.prisma.supervisor.count({ where: { tenantId: req.user.tenantId } });
+    return { supervisor: me && me.supervisor ? me.supervisor : null, hasSupervisors: total > 0 };
   }
 
   @Get('permissions-list')
@@ -154,6 +193,10 @@ export class UsersController {
     });
     if (existing) throw new ConflictException('Email already exists');
 
+    const employeeId = this.cleanEmployeeId(data.employeeId);
+    await this.assertEmployeeIdFree(req.user.tenantId, employeeId);
+    const supervisorId = await this.checkSupervisor(req.user.tenantId, data.supervisorId);
+
     const passwordHash = await bcrypt.hash(password, 10);
 
     let permissions: string[] = [];
@@ -177,6 +220,8 @@ export class UsersController {
           designationId: data.designationId || null,
           branchId: data.branchId || null,
           managerId: data.managerId || null,
+          employeeId,
+          supervisorId,
         },
         select: USER_SELECT,
       });
@@ -254,6 +299,14 @@ export class UsersController {
     if (data.designationId !== undefined) upd.designationId = data.designationId || null;
     if (data.branchId !== undefined) upd.branchId = data.branchId || null;
     if (data.managerId !== undefined) upd.managerId = data.managerId || null;
+    if (data.employeeId !== undefined) {
+      const eid = this.cleanEmployeeId(data.employeeId);
+      await this.assertEmployeeIdFree(req.user.tenantId, eid, id);
+      upd.employeeId = eid;
+    }
+    if (data.supervisorId !== undefined) {
+      upd.supervisorId = await this.checkSupervisor(req.user.tenantId, data.supervisorId);
+    }
 
     return this.prisma.user.update({ where: { id }, data: upd, select: USER_SELECT });
   }

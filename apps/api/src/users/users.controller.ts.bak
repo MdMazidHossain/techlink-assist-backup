@@ -275,10 +275,22 @@ export class UsersController {
     }
 
     // LeaveBalance has no database relation to User, so its rows are cleaned here
-    await this.prisma.$transaction([
-      this.prisma.leaveBalance.deleteMany({ where: { userId: id } }),
-      this.prisma.user.delete({ where: { id } }),
-    ]);
+    // These tables keep the user id WITHOUT a database relation, so they are cleaned here.
+    // Everything that has a relation (attendance, payslips, schedule, notifications, the user's own tickets...) is removed by the database itself.
+    try {
+      await this.prisma.$transaction([
+        this.prisma.leaveBalance.deleteMany({ where: { userId: id } }),
+        this.prisma.leaveRequest.deleteMany({ where: { tenantId: user.tenantId, userId: id } }),
+        this.prisma.payrollAdjustment.deleteMany({ where: { userId: id } }),
+        this.prisma.attendanceCorrectionRequest.deleteMany({ where: { userId: id } }),
+        this.prisma.serviceRequest.deleteMany({ where: { requestedById: id } }),
+        this.prisma.inventoryRequest.deleteMany({ where: { userId: id } }),
+        this.prisma.user.delete({ where: { id } }),
+      ]);
+    } catch (e: any) {
+      console.error('User delete failed for ' + id + ':', e && e.message ? e.message : e);
+      throw new ConflictException('Could not delete this employee' + (e && e.code ? ' (' + e.code + ')' : '') + '. Check the API log for details.');
+    }
     return { message: 'User deleted successfully' };
   }
 }

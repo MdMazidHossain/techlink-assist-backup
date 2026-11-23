@@ -21,6 +21,41 @@ export default function LeaveBalancePage() {
   const [formError, setFormError] = useState('');
   const [sendingId, setSendingId] = useState('');
 
+  // ---- View Details (month-wise leave details of one employee) ----
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const [detEmp, setDetEmp] = useState<any>(null);
+  const [detMonth, setDetMonth] = useState(new Date().getMonth() + 1);
+  const [detYear, setDetYear] = useState(new Date().getFullYear());
+  const [detData, setDetData] = useState<any>(null);
+  const [detLoading, setDetLoading] = useState(false);
+  const [detError, setDetError] = useState('');
+
+  useEffect(() => {
+    if (!detEmp) return undefined;
+    let cancelled = false;
+    setDetLoading(true);
+    setDetError('');
+    api('/leave-balance/' + detEmp.userId + '/details?month=' + detMonth + '&year=' + detYear)
+      .then((d: any) => { if (!cancelled) setDetData(d); })
+      .catch((e: any) => { if (!cancelled) { setDetData(null); setDetError(e.message || 'Failed to load details'); } })
+      .finally(() => { if (!cancelled) setDetLoading(false); });
+    return () => { cancelled = true; };
+  }, [detEmp, detMonth, detYear]);
+
+  const openDetails = (emp: any) => {
+    setDetData(null);
+    setDetMonth(new Date().getMonth() + 1);
+    setDetYear(year);
+    setDetEmp(emp);
+  };
+
+  const detStatusStyle = (s: string) => {
+    if (s === 'PENDING') return 'bg-yellow-500/20 text-yellow-400';
+    if (s === 'APPROVED') return 'bg-green-500/20 text-green-400';
+    if (s === 'REJECTED') return 'bg-red-500/20 text-red-400';
+    return 'bg-slate-500/20 text-slate-400';
+  };
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -118,7 +153,7 @@ export default function LeaveBalancePage() {
                     <span className="block text-[11px] font-normal text-slate-400">{p.totalDays} days / year</span>
                   </th>
                 ))}
-                <th className="px-4 py-3 text-sm whitespace-nowrap">Reminder</th>
+                <th className="px-4 py-3 text-sm whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -165,11 +200,87 @@ export default function LeaveBalancePage() {
                     <button onClick={() => sendReminder(emp)} disabled={sendingId === emp.userId} className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg text-xs font-semibold disabled:opacity-50">
                       {sendingId === emp.userId ? 'Sending...' : 'Send Reminder'}
                     </button>
+                    <button onClick={() => openDetails(emp)} className="ml-2 px-3 py-1.5 bg-slate-600 hover:bg-slate-500 rounded-lg text-xs font-semibold">
+                      View Details
+                    </button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {detEmp && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-800 border border-slate-700 rounded-xl p-6 max-w-3xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-start gap-3 mb-4">
+              <div>
+                <h3 className="text-xl font-bold">{detEmp.name}</h3>
+                <p className="text-sm text-slate-400">{detEmp.email}</p>
+              </div>
+              <button onClick={() => { setDetEmp(null); setDetData(null); }} className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-semibold">Close</button>
+            </div>
+
+            <div className="flex flex-wrap gap-3 items-center mb-4">
+              <select value={detMonth} onChange={(e) => setDetMonth(Number(e.target.value))} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm">
+                <option value={0}>Whole year</option>
+                {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              </select>
+              <div className="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1">
+                <button onClick={() => setDetYear(detYear - 1)} className="px-3 py-1 hover:bg-slate-700 rounded text-sm font-semibold">&lt;</button>
+                <span className="font-semibold w-14 text-center">{detYear}</span>
+                <button onClick={() => setDetYear(detYear + 1)} className="px-3 py-1 hover:bg-slate-700 rounded text-sm font-semibold">&gt;</button>
+              </div>
+              {detData && <span className="text-xs text-slate-400">{detData.from} to {detData.to}</span>}
+            </div>
+
+            {detError && <div className="bg-red-500/20 border border-red-500 text-red-400 p-3 rounded-lg mb-4 text-sm">{detError}</div>}
+            {detLoading && <p className="text-slate-400 mb-3">Loading...</p>}
+
+            {detData && !detLoading && (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 text-sm">
+                  <div className="bg-slate-900 rounded-lg p-3"><p className="text-xs text-slate-400">Requests</p><p className="text-lg font-semibold">{detData.summary.totalRequests}</p></div>
+                  <div className="bg-slate-900 rounded-lg p-3"><p className="text-xs text-slate-400">Approved days</p><p className="text-lg font-semibold text-green-400">{detData.summary.approvedDays}</p></div>
+                  <div className="bg-slate-900 rounded-lg p-3"><p className="text-xs text-slate-400">Pending days</p><p className="text-lg font-semibold text-yellow-400">{detData.summary.pendingDays}</p></div>
+                  <div className="bg-slate-900 rounded-lg p-3"><p className="text-xs text-slate-400">Rejected days</p><p className="text-lg font-semibold text-red-400">{detData.summary.rejectedDays}</p></div>
+                </div>
+
+                {detData.leaves.length === 0 ? (
+                  <p className="text-slate-400 text-center py-6">No leave in this period.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-700">
+                        <tr>
+                          <th className="px-3 py-2">Leave Type</th>
+                          <th className="px-3 py-2">Dates</th>
+                          <th className="px-3 py-2">Days</th>
+                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2">Reason</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detData.leaves.map((l: any) => (
+                          <tr key={l.id} className="border-t border-slate-700">
+                            <td className="px-3 py-3 whitespace-nowrap">{l.leaveTypeName}{l.isHalfDay ? ' (Half-day)' : ''}</td>
+                            <td className="px-3 py-3 whitespace-nowrap">{l.startDate === l.endDate ? l.startDate : l.startDate + ' to ' + l.endDate}</td>
+                            <td className="px-3 py-3">{l.days}</td>
+                            <td className="px-3 py-3">
+                              <span className={'px-2 py-1 rounded text-xs font-semibold ' + detStatusStyle(l.status)}>{l.status}</span>
+                              {l.rejectionReason && <p className="text-xs text-red-400 mt-1 max-w-[180px] break-words">{l.rejectionReason}</p>}
+                            </td>
+                            <td className="px-3 py-3 text-slate-400 max-w-[200px] break-words">{l.reason}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       )}
 

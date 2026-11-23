@@ -17,6 +17,7 @@ export default function LeavePage() {
   const [halfDay, setHalfDay] = useState(false);
   const [supervisors, setSupervisors] = useState<any[]>([]);
   const [supervisorId, setSupervisorId] = useState('');
+  const [noSupervisor, setNoSupervisor] = useState(false);
 
   useEffect(() => {
     if (halfDay) setFormData((f) => (f.endDate === f.startDate ? f : { ...f, endDate: f.startDate }));
@@ -28,12 +29,15 @@ export default function LeavePage() {
       const [l, t, sv] = await Promise.all([
         api('/leave/my').catch(() => []),
         api('/leave-policy/types').catch(() => []),
-        api('/supervisors').catch(() => []),
+        api('/users/me/supervisor').catch(() => null),
       ]);
       const list = Array.isArray(t) ? t : [];
       setLeaves(Array.isArray(l) ? l : []);
       setTypes(list);
-      setSupervisors(Array.isArray(sv) ? sv : []);
+      const mine = sv && sv.supervisor ? [sv.supervisor] : [];
+      setSupervisors(mine);
+      setSupervisorId(mine.length > 0 ? mine[0].id : '');
+      setNoSupervisor(!!(sv && sv.hasSupervisors && !sv.supervisor));
       setFormData((f) => (f.leaveType || list.length === 0 ? f : { ...f, leaveType: list[0].leaveType }));
     } finally {
       setLoading(false);
@@ -153,6 +157,11 @@ export default function LeavePage() {
             </div>
           </div>
           <div>
+            {noSupervisor && (
+              <div className="mb-4 bg-yellow-500/10 border border-yellow-500/50 rounded-lg p-3 text-sm text-yellow-400">
+                No supervisor is assigned to you yet. Please ask your Company Admin to assign one before you request leave.
+              </div>
+            )}
             {supervisors.length > 0 && (
               <div className="mb-4">
                 <label className="block text-sm font-medium mb-2">Select Supervisor *</label>
@@ -183,7 +192,7 @@ export default function LeavePage() {
               )}
             </div>
           )}
-          <button type="submit" disabled={submitting || !formData.leaveType || (!!preview && preview.total === 0)} className="px-6 py-2 bg-green-600 hover:bg-green-500 rounded-lg font-semibold disabled:opacity-50">
+          <button type="submit" disabled={submitting || noSupervisor || !formData.leaveType || (!!preview && preview.total === 0)} className="px-6 py-2 bg-green-600 hover:bg-green-500 rounded-lg font-semibold disabled:opacity-50">
             {submitting ? 'Submitting...' : 'Submit Leave Request'}
           </button>
         </form>

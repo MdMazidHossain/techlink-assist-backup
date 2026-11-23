@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { LeavePolicyService } from './leave-policy.service';
 import { EmailService } from '../email/email.service';
+import { AttendanceService } from '../attendance/attendance.service';
 
 function parseYear(v: any, fallback: number): number {
   const s = v === undefined || v === null ? '' : String(v);
@@ -21,6 +22,7 @@ export class LeaveBalanceService {
     private audit: AuditService,
     private policies: LeavePolicyService,
     private email: EmailService,
+    private attendance: AttendanceService,
   ) {}
 
   private shape(b: any, p: any) {
@@ -199,6 +201,74 @@ export class LeaveBalanceService {
     const year = Number(ymdOf(leave.startDate).slice(0, 4));
     const b = await this.getOrCreate(tenantId, leave.userId, policy, year);
     return { year, allocated: b.allocated, used: b.used, remaining: b.remaining };
+  }
+
+  // Admin: one employee's leave requests for one month (month = 0 -> whole year)
+  async details(tenantId: string, userId: string, monthInput?: any, yearInput?: any) {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, tenantId },
+      select: { id: true, firstName: true, lastName: true, email: true },
+    });
+    if (!user) throw new NotFoundException('Employee not found');
+
+    const now = new Date();
+    const year = parseYear(yearInput, now.getUTCFullYear());
+    const mRaw = monthInput === undefined || monthInput === null ? '' : String(monthInput);
+    let month = /^\d{1,2}$/.test(mRaw) ? Number(mRaw) : now.getUTCMonth() + 1;
+    if (month < 0 || month > 12) month = now.getUTCMonth() + 1;
+    const from = month === 0 ? new Date(Date.UTC(year, 0, 1)) : new Date(Date.UTC(year, month - 1, 1));
+    const to = month === 0 ? new Date(Date.UTC(year + 1, 0, 1)) : new Date(Date.UTC(year, month, 1));
+
+    const rows = await this.prisma.leaveRequest.findMany({
+      where: { tenantId, userId, startDate: { lt: to }, endDate: { gte: from } },
+      orderBy: { startDate: 'asc' },
+    });
+    const pols = await this.prisma.leavePolicy.findMany({ where: { tenantId }, select: { leaveType: true, name: true } });
+    const names = new Map<string, string>();
+    pols.forEach((p) => names.set(p.leaveType, p.name));
+
+    let approvedDays = 0;
+    let pendingDays = 0;
+    let rejectedDays = 0;
+    const leaves: any[] = [];
+    for (const r of rows) {
+      const s = ymdOf(r.startDate);
+      const e = ymdOf(r.endDate);
+      let days = Math.round((new Date(e).getTime() - new Date(s).getTime()) / 86400000) + 1;
+      try {
+        const wd = await this.attendance.calculateWorkingDays(tenantId, userId, s, e);
+        days = wd.total;
+      } catch (ex) {}
+      if (r.isHalfDay) days = 0.5;
+      const st = String(r.status);
+      if (st === 'APPROVED') approvedDays += days;
+      else if (st === 'PENDING') pendingDays += days;
+      else if (st === 'REJECTED') rejectedDays += days;
+      leaves.push({
+        id: r.id,
+        leaveType: r.leaveType,
+        leaveTypeName: names.get(r.leaveType) || r.leaveType,
+        isHalfDay: r.isHalfDay,
+        startDate: s,
+        endDate: e,
+        days,
+        status: st,
+        supervisorStatus: r.supervisorStatus,
+        reason: r.reason,
+        rejectionReason: r.rejectionReason,
+        createdAt: r.createdAt,
+      });
+    }
+
+    return {
+      employee: { userId: user.id, name: (user.firstName + ' ' + user.lastName).trim(), email: user.email },
+      year,
+      month,
+      from: ymdOf(from),
+      to: ymdOf(new Date(to.getTime() - 86400000)),
+      summary: { totalRequests: leaves.length, approvedDays, pendingDays, rejectedDays },
+      leaves,
+    };
   }
 
   // Admin: email one employee a full breakdown of all their leave balances
