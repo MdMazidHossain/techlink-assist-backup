@@ -21,6 +21,43 @@ export default function LeaveBalancePage() {
   const [formError, setFormError] = useState('');
   const [sendingId, setSendingId] = useState('');
 
+  // ---- Month-wise download (all employees) ----
+  const [dlMonth, setDlMonth] = useState(new Date().getMonth() + 1);
+  const [dlBusy, setDlBusy] = useState('');
+
+  const downloadReport = async (format: 'csv' | 'pdf') => {
+    setError('');
+    setSuccess('');
+    setDlBusy(format);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch('/api/leave-balance/export?month=' + dlMonth + '&year=' + year + '&format=' + format, {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      if (!res.ok) {
+        let msg = 'Download failed';
+        try {
+          const j = await res.json();
+          if (j && j.message) msg = Array.isArray(j.message) ? j.message.join(', ') : j.message;
+        } catch (ex) {}
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'leave-report-' + year + '-' + (dlMonth === 0 ? 'all' : String(dlMonth).padStart(2, '0')) + (format === 'pdf' ? '.pdf' : '.csv');
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setError(e.message || 'Download failed');
+    } finally {
+      setDlBusy('');
+    }
+  };
+
   // ---- View Details (month-wise leave details of one employee) ----
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const [detEmp, setDetEmp] = useState<any>(null);
@@ -126,7 +163,24 @@ export default function LeaveBalancePage() {
             <span className="font-semibold w-14 text-center">{year}</span>
             <button onClick={() => setYear(year + 1)} className="px-3 py-1 hover:bg-slate-700 rounded text-sm font-semibold">&gt;</button>
           </div>
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search employee or email..." className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm w-64" />
+          <div className="relative">
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search employee or email..." className="px-3 py-2 pr-9 bg-slate-900 border border-slate-700 rounded-lg text-sm w-64" />
+            {search && (
+              <button onClick={() => setSearch('')} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-lg leading-none">&times;</button>
+            )}
+          </div>
+          <select value={dlMonth} onChange={(e) => setDlMonth(Number(e.target.value))} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm">
+            <option value={0}>Whole year</option>
+            {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m, i) => (
+              <option key={m} value={i + 1}>{m}</option>
+            ))}
+          </select>
+          <button onClick={() => downloadReport('csv')} disabled={!!dlBusy} className="px-3 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-semibold disabled:opacity-50">
+            {dlBusy === 'csv' ? 'Preparing...' : 'Download Excel'}
+          </button>
+          <button onClick={() => downloadReport('pdf')} disabled={!!dlBusy} className="px-3 py-2 bg-red-600 hover:bg-red-500 rounded-lg text-sm font-semibold disabled:opacity-50">
+            {dlBusy === 'pdf' ? 'Preparing...' : 'Download PDF'}
+          </button>
         </div>
         {data && (
           <div className="flex gap-3 text-sm">

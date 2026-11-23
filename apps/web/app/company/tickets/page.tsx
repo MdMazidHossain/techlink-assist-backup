@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import SearchBar from '../../../components/SearchBar';
 import LiveChat from '../../../components/LiveChat';
 import SLATimer from '../../../components/SLATimer';
 
@@ -10,6 +11,19 @@ export default function TicketsPage() {
   const [showForm, setShowForm] = useState(false);
   const [selected, setSelected] = useState<any>(null);
   const [currentUser, setCurrentUser] = useState<any>(null);
+  const [search, setSearch] = useState('');
+  const [fStatus, setFStatus] = useState('');
+  const [fPriority, setFPriority] = useState('');
+  const [fTarget, setFTarget] = useState('');
+  const [deptNames, setDeptNames] = useState<string[]>([]);
+  useEffect(() => {
+    const tk = localStorage.getItem('token');
+    if (!tk) return;
+    fetch('/api/tickets/departments', { headers: { Authorization: 'Bearer ' + tk } })
+      .then((r) => r.json())
+      .then((d) => { if (Array.isArray(d)) setDeptNames(d.map((x: any) => String(x.name))); })
+      .catch(() => {});
+  }, []);
   const [formData, setFormData] = useState({
     subject: '', description: '', priority: 'MEDIUM', createdForEmployeeId: '', assignedToId: '', target: 'IT',
     slaType: 'priority', customSlaHours: '',
@@ -22,7 +36,7 @@ export default function TicketsPage() {
     if (!token) { window.location.href = '/login'; return; }
     try {
       const [tRes, uRes, profRes] = await Promise.all([
-        fetch('/api/tickets', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/tickets?search=' + encodeURIComponent(search) + '&status=' + fStatus + '&priority=' + fPriority + '&target=' + encodeURIComponent(fTarget), { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/users', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/auth/profile', { headers: { Authorization: `Bearer ${token}` } }),
       ]);
@@ -40,7 +54,7 @@ export default function TicketsPage() {
     }
   };
 
-  useEffect(() => { fetchData(); }, []);
+  useEffect(() => { fetchData(); }, [search, fStatus, fPriority, fTarget]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -223,7 +237,29 @@ export default function TicketsPage() {
         </form>
       )}
 
-      {loading ? <p className="text-slate-400">Loading...</p> : tickets.length === 0 ? <p className="text-slate-400">No tickets yet.</p> : (
+      <div className="flex flex-wrap gap-2 items-center mb-4">
+        <SearchBar onSearch={setSearch} placeholder="Search ticket #, subject, or creator name/email..." />
+        <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white">
+          <option value="">All Status</option>
+          <option value="OPEN">Open</option>
+          <option value="IN_PROGRESS">In Progress</option>
+          <option value="RESOLVED">Resolved</option>
+          <option value="CLOSED">Closed</option>
+        </select>
+        <select value={fPriority} onChange={(e) => setFPriority(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white">
+          <option value="">All Priority</option>
+          <option value="LOW">Low</option>
+          <option value="MEDIUM">Medium</option>
+          <option value="HIGH">High</option>
+          <option value="URGENT">Urgent</option>
+        </select>
+        <select value={fTarget} onChange={(e) => setFTarget(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white">
+          <option value="">All Targets</option>
+          {Array.from(new Set(['IT', 'HR', 'ADMIN'].concat(deptNames))).map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </div>
+
+      {loading ? <p className="text-slate-400">Loading...</p> : tickets.length === 0 ? <p className="text-slate-400">{(search || fStatus || fPriority || fTarget) ? 'No results found' : 'No tickets yet.'}</p> : (
         <>
           <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-hidden">
             <table className="w-full text-left">

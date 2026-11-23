@@ -20,10 +20,18 @@ export class TicketsController {
     @Req() req: Request & { user: any },
     @Query('createdByMe') createdByMe?: string,
     @Query('assignedToMe') assignedToMe?: string,
+    @Query('search') search?: string,
+    @Query('status') status?: string,
+    @Query('priority') priority?: string,
+    @Query('target') target?: string,
   ) {
     return this.ticketsService.findAll(req.user.tenantId, req.user.userId, req.user.role, {
       createdByMe: createdByMe === 'true',
       assignedToMe: assignedToMe === 'true',
+      search,
+      status,
+      priority,
+      target,
     });
   }
 

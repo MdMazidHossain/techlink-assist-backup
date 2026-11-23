@@ -56,6 +56,8 @@ export default function LeaveApprovalsPage() {
     return 'bg-slate-500/20 text-slate-400';
   };
 
+  const supCap = (s: string) => (s ? s.charAt(0) + s.slice(1).toLowerCase() : '-');
+
   const supStyle = (s: string) => {
     if (s === 'APPROVED') return 'bg-green-500/20 text-green-400';
     if (s === 'REJECTED') return 'bg-red-500/20 text-red-400';
@@ -111,7 +113,7 @@ export default function LeaveApprovalsPage() {
                   <td className="px-6 py-4 text-sm">
                     {new Date(leave.startDate).toLocaleDateString()} to {new Date(leave.endDate).toLocaleDateString()}
                   </td>
-                  <td className="px-6 py-4 text-sm">{leave.isHalfDay ? '0.5 day (half-day)' : calculateDays(leave.startDate, leave.endDate) + ' days'}</td>
+                  <td className="px-6 py-4 text-sm">{leave.isHalfDay ? '0.5 day (half-day)' : (leave.workingDays !== undefined ? leave.workingDays : calculateDays(leave.startDate, leave.endDate)) + ' days'}</td>
                   <td className="px-6 py-4 text-sm">
                     {leave.balance ? (
                       <span className={leave.balance.allocated > 0 && leave.balance.remaining <= 0 ? 'text-red-400' : 'text-slate-300'}>
@@ -125,7 +127,7 @@ export default function LeaveApprovalsPage() {
                     {leave.supervisor ? (
                       <div>
                         <p className="text-slate-300">{leave.supervisor.name}</p>
-                        <span className={`px-2 py-0.5 rounded text-xs font-semibold ${supStyle(leave.supervisorStatus)}`}>{leave.supervisorStatus}</span>
+                        <span className={`px-2 py-0.5 rounded text-xs font-semibold ${supStyle(leave.supervisorStatus)}`}>Supervisor: {supCap(leave.supervisorStatus)}</span>
                         {leave.supervisorNote && <p className="text-xs text-slate-500 mt-1 break-words max-w-[160px]">{leave.supervisorNote}</p>}
                       </div>
                     ) : (
@@ -168,7 +170,7 @@ export default function LeaveApprovalsPage() {
                 </p>
               )}
               {leave.supervisor && (
-                <p className="text-xs text-slate-400 mt-2">Supervisor: {leave.supervisor.name} - <span className={`px-2 py-0.5 rounded font-semibold ${supStyle(leave.supervisorStatus)}`}>{leave.supervisorStatus}</span></p>
+                <p className="text-xs text-slate-400 mt-2">Supervisor: {leave.supervisor.name} - <span className={`px-2 py-0.5 rounded font-semibold ${supStyle(leave.supervisorStatus)}`}>{supCap(leave.supervisorStatus)}</span></p>
               )}
               {leave.reason && <p className="text-sm text-slate-400 mt-2 break-words">{leave.reason}</p>}
               {leave.status === 'PENDING' && (

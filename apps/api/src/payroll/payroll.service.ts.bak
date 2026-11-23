@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
+import { AuditService } from '../audit/audit.service';
 import { AttendanceService } from '../attendance/attendance.service';
 import { isValidMonth, ymd, toLocal } from '../attendance/attendance.utils';
 import { buildPayslipHtml } from './payslip.template';
@@ -37,6 +38,7 @@ export class PayrollService {
     private prisma: PrismaService,
     private attendance: AttendanceService,
     private email: EmailService,
+    private audit: AuditService,
   ) {}
 
   // ================= SALARY STRUCTURE =================
@@ -101,6 +103,27 @@ export class PayrollService {
     const existingMap = new Map<string, any>();
     existing.forEach((p) => existingMap.set(p.userId, p));
 
+    // Manual deduction changes made by the admin (kept when payroll is generated again)
+    const adjRows = await this.prisma.payrollAdjustment.findMany({ where: { tenantId, month } });
+    const adjMap = new Map<string, any>();
+    adjRows.forEach((a) => adjMap.set(a.userId, a));
+
+    // Approved PAID half-day leaves of this month: that half day is not deducted from salary
+    const mp = month.split('-');
+    const monthStart = new Date(Date.UTC(Number(mp[0]), Number(mp[1]) - 1, 1));
+    const monthEnd = new Date(Date.UTC(Number(mp[0]), Number(mp[1]), 1));
+    const hdLeaves = await this.prisma.leaveRequest.findMany({
+      where: { tenantId, status: 'APPROVED', isHalfDay: true, startDate: { gte: monthStart, lt: monthEnd } },
+    });
+    const hdPolicies = await this.prisma.leavePolicy.findMany({ where: { tenantId } });
+    const paidTypes = new Set<string>(hdPolicies.filter((p) => p.isPaid).map((p) => p.leaveType));
+    const paidHalfLeave = new Map<string, Set<string>>();
+    hdLeaves.forEach((l) => {
+      if (!paidTypes.has(l.leaveType)) return;
+      if (!paidHalfLeave.has(l.userId)) paidHalfLeave.set(l.userId, new Set<string>());
+      paidHalfLeave.get(l.userId)!.add(l.startDate.toISOString().slice(0, 10));
+    });
+
     let generated = 0;
     let skipped = 0;
 
@@ -121,10 +144,16 @@ export class PayrollService {
       const absenceOn = (settings as any).enableAbsenceDeduction !== false;
       const deductDays = (absenceOn ? s.absent : 0) + s.unpaidLeave + lateAbsentDays;
       const perDay = u.totalWorkingDays > 0 ? baseSalary / u.totalWorkingDays : 0;
-      const absentDeduction = round2(perDay * deductDays);
-      const lateDeduction = lateRuleOn ? this.calcLateDeduction(settings as any, u, perDay) : 0;
-      const halfDays = this.countHalfDays(settings as any, u, data.today);
-      const halfDayDeduction = round2(perDay * 0.5 * halfDays);
+      let absentDeduction = round2(perDay * deductDays);
+      let lateDeduction = lateRuleOn ? this.calcLateDeduction(settings as any, u, perDay) : 0;
+      const halfDays = this.countHalfDays(settings as any, u, data.today, paidHalfLeave.get(u.userId));
+      let halfDayDeduction = round2(perDay * 0.5 * halfDays);
+      const adj = adjMap.get(u.userId);
+      if (adj) {
+        if (adj.absenceDeduction !== null && adj.absenceDeduction !== undefined) absentDeduction = round2(Number(adj.absenceDeduction));
+        if (adj.lateDeduction !== null && adj.lateDeduction !== undefined) lateDeduction = round2(Number(adj.lateDeduction));
+        if (adj.halfDayDeduction !== null && adj.halfDayDeduction !== undefined) halfDayDeduction = round2(Number(adj.halfDayDeduction));
+      }
       const prevSlip = existingMap.get(u.userId);
       const otherDeduction = Number(prevSlip && prevSlip.otherDeduction ? prevSlip.otherDeduction : 0);
       const deduction = Math.min(baseSalary, round2(absentDeduction + lateDeduction + halfDayDeduction + otherDeduction));
@@ -200,7 +229,7 @@ export class PayrollService {
   }
 
   // Half days: worked fewer hours than the limit, or forgot to clock out (unless forgiven in settings)
-  private countHalfDays(settings: any, u: any, today: string): number {
+  private countHalfDays(settings: any, u: any, today: string, excused?: Set<string>): number {
     if (settings.enableHalfDay !== true) return 0;
     const limitMin = Math.round(Number(settings.halfDayHourThreshold || 0) * 60);
     if (!(limitMin > 0)) return 0;
@@ -209,6 +238,7 @@ export class PayrollService {
     for (const d of u.days || []) {
       if (d.status !== 'PRESENT' && d.status !== 'LATE') continue;
       if (!d.clockIn) continue;
+      if (excused && excused.has(d.date)) continue;
       if (d.clockOut) {
         if (Number(d.workedMinutes || 0) < limitMin) count++;
       } else if (d.date < today && !forgive) {
@@ -240,6 +270,73 @@ export class PayrollService {
       where: { id },
       data: { bonus, overtimeHours: hours, overtimePay, otherDeduction: other, deduction, netPay } as any,
     });
+  }
+
+  // Admin: change the absence / late / half-day deduction of one slip. Reason is required and saved in the Audit Log.
+  async editDeductions(tenantId: string, id: string, user: any, data: any) {
+    const slip: any = await this.prisma.payslip.findFirst({ where: { id, tenantId } });
+    if (!slip) throw new NotFoundException('Salary slip not found');
+
+    const body: any = data || {};
+    const reason = String(body.reason ? body.reason : '').trim();
+    if (!reason) throw new BadRequestException('Reason is required');
+    if (reason.length > 300) throw new BadRequestException('Reason is too long (max 300 characters)');
+
+    const keys = ['absenceDeduction', 'lateDeduction', 'halfDayDeduction'];
+    const touched = keys.filter((k) => body[k] !== undefined && body[k] !== null && body[k] !== '');
+    if (touched.length === 0) throw new BadRequestException('Nothing to change');
+
+    const oldLate = round2(Number(slip.lateDeduction || 0));
+    const oldHalf = round2(Number(slip.halfDayDeduction || 0));
+    const oldOther = round2(Number(slip.otherDeduction || 0));
+    const oldAbsence = Math.max(0, round2(Number(slip.deduction || 0) - oldLate - oldHalf - oldOther));
+
+    const pick = (k: string, old: number): number => {
+      if (touched.indexOf(k) === -1) return old;
+      const n = Number(body[k]);
+      if (isNaN(n) || n < 0 || n > 100000000) throw new BadRequestException('Deduction must be 0 or more');
+      return round2(n);
+    };
+    const absence = pick('absenceDeduction', oldAbsence);
+    const late = pick('lateDeduction', oldLate);
+    const half = pick('halfDayDeduction', oldHalf);
+
+    const gross = round2(Number(slip.baseSalary || 0) + Number(slip.totalAllowances || 0) + Number(slip.overtimePay || 0) + Number(slip.bonus || 0));
+    const deduction = Math.min(gross, round2(absence + late + half + oldOther));
+    const netPay = round2(gross - deduction);
+
+    const adjData: any = { reason, editedById: user.userId };
+    if (touched.indexOf('absenceDeduction') !== -1) adjData.absenceDeduction = absence;
+    if (touched.indexOf('lateDeduction') !== -1) adjData.lateDeduction = late;
+    if (touched.indexOf('halfDayDeduction') !== -1) adjData.halfDayDeduction = half;
+
+    await this.prisma.payrollAdjustment.upsert({
+      where: { userId_month: { userId: slip.userId, month: slip.month } },
+      update: adjData,
+      create: { tenantId, userId: slip.userId, month: slip.month, ...adjData },
+    });
+
+    const saved = await this.prisma.payslip.update({
+      where: { id },
+      data: { lateDeduction: late, halfDayDeduction: half, deduction, netPay } as any,
+    });
+
+    await this.audit.log({
+      tenantId,
+      userId: user.userId,
+      userEmail: user.email,
+      action: 'PAYROLL_DEDUCTION_EDITED',
+      entity: 'Payslip',
+      entityId: id,
+      changes: {
+        employee: slip.userName,
+        month: slip.month,
+        reason,
+        before: { absence: oldAbsence, late: oldLate, halfDay: oldHalf, deduction: Number(slip.deduction || 0), netPay: Number(slip.netPay || 0) },
+        after: { absence, late, halfDay: half, deduction, netPay },
+      },
+    });
+    return saved;
   }
 
   async list(tenantId: string, month?: string) {

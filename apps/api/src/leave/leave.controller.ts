@@ -14,8 +14,13 @@ export class LeaveController {
   ) {}
 
   @Get()
-  getAll(@Req() req: Request & { user: any }) {
-    return this.service.getAll(req.user.tenantId, req.user);
+  getAll(
+    @Req() req: Request & { user: any },
+    @Query('search') search?: string,
+    @Query('status') status?: string,
+    @Query('leaveType') leaveType?: string,
+  ) {
+    return this.service.getAll(req.user.tenantId, req.user, { search, status, leaveType });
   }
 
   // Only my own leave requests (My Leave History)

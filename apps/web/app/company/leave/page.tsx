@@ -6,11 +6,20 @@ export default function LeaveApprovalsPage() {
   const [leaves, setLeaves] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [types, setTypes] = useState<any[]>([]);
 
   const fetchLeaves = async () => {
     if (!localStorage.getItem('token')) { window.location.href = '/login'; return; }
     try {
-      const data = await api('/leave');
+      const qs = new URLSearchParams();
+      if (search.trim()) qs.set('search', search.trim());
+      if (statusFilter) qs.set('status', statusFilter);
+      if (typeFilter) qs.set('leaveType', typeFilter);
+      const q = qs.toString();
+      const data = await api('/leave' + (q ? '?' + q : ''));
       setLeaves(Array.isArray(data) ? data : []);
       setError('');
     } catch (e: any) {
@@ -22,10 +31,14 @@ export default function LeaveApprovalsPage() {
   };
 
   useEffect(() => {
-    fetchLeaves();
-    const iv = setInterval(() => { if (!document.hidden) fetchLeaves(); }, 30000);
-    return () => clearInterval(iv);
+    api('/leave-policy/types').then((t: any) => setTypes(Array.isArray(t) ? t : [])).catch(() => setTypes([]));
   }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => { fetchLeaves(); }, 300);
+    const iv = setInterval(() => { if (!document.hidden) fetchLeaves(); }, 30000);
+    return () => { clearTimeout(t); clearInterval(iv); };
+  }, [search, statusFilter, typeFilter]);
 
   const approve = async (id: string) => {
     setError('');
@@ -84,10 +97,32 @@ export default function LeaveApprovalsPage() {
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-3 items-center mb-4">
+        <div className="relative">
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email or leave type..." className="px-3 py-2 pr-9 bg-slate-900 border border-slate-700 rounded-lg text-sm w-72" />
+          {search && (
+            <button onClick={() => setSearch('')} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-lg leading-none">&times;</button>
+          )}
+        </div>
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm">
+          <option value="">All Status</option>
+          <option value="PENDING">Pending</option>
+          <option value="APPROVED">Approved</option>
+          <option value="REJECTED">Rejected</option>
+        </select>
+        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm">
+          <option value="">All Leave Types</option>
+          {types.map((t: any) => <option key={t.leaveType} value={t.leaveType}>{t.name}</option>)}
+        </select>
+        {(search || statusFilter || typeFilter) && (
+          <button onClick={() => { setSearch(''); setStatusFilter(''); setTypeFilter(''); }} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-semibold">Clear</button>
+        )}
+      </div>
+
       {error && <div className="bg-red-500/20 border border-red-500 text-red-400 p-3 rounded-lg mb-4 text-sm">{error}</div>}
 
       {loading ? <p className="text-slate-400">Loading...</p> : leaves.length === 0 ? (
-        <p className="text-slate-400">No leave requests yet.</p>
+        <p className="text-slate-400">{search.trim() || statusFilter || typeFilter ? 'No results found.' : 'No leave requests yet.'}</p>
       ) : (
         <>
         <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">

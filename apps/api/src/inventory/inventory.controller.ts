@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { InventoryService } from './inventory.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -10,8 +10,8 @@ export class InventoryController {
   constructor(private readonly service: InventoryService) {}
 
   @Get()
-  getAll(@Req() req: Request & { user: any }) {
-    return this.service.getAllItems(req.user.tenantId);
+  getAll(@Req() req: Request & { user: any }, @Query('search') search?: string, @Query('category') category?: string, @Query('stockStatus') stockStatus?: string) {
+    return this.service.getAllItems(req.user.tenantId, search, category, stockStatus);
   }
 
   @Get('stats')

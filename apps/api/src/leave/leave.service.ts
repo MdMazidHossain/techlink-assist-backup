@@ -145,10 +145,30 @@ export class LeaveService {
     await this.safeMail(tenantId, leave.userEmail, '[TechLink Assist] Leave ' + (approved ? 'Approved' : 'Rejected'), html);
   }
 
-  async getAll(tenantId: string, user: any) {
+  async getAll(tenantId: string, user: any, filters: { search?: string; status?: string; leaveType?: string } = {}) {
     const approver = await this.canApprove(user);
     const where: any = { tenantId };
     if (!approver) where.userId = user.userId;
+
+    const s = String((filters && filters.search) || '').trim();
+    if (s) {
+      const pols = await this.prisma.leavePolicy.findMany({
+        where: { tenantId, name: { contains: s, mode: 'insensitive' } },
+        select: { leaveType: true },
+      });
+      const codes = pols.map((p) => p.leaveType);
+      const or: any[] = [
+        { userName: { contains: s, mode: 'insensitive' } },
+        { userEmail: { contains: s, mode: 'insensitive' } },
+        { leaveType: { contains: s, mode: 'insensitive' } },
+      ];
+      if (codes.length > 0) or.push({ leaveType: { in: codes } });
+      where.AND = [{ OR: or }];
+    }
+    const st = String((filters && filters.status) || '').toUpperCase();
+    if (st === 'PENDING' || st === 'APPROVED' || st === 'REJECTED') where.status = st;
+    const lt = String((filters && filters.leaveType) || '').trim();
+    if (lt) where.leaveType = lt;
     const rows = await this.prisma.leaveRequest.findMany({ where, include: { supervisor: true }, orderBy: { createdAt: 'desc' } });
     const names = await this.typeNames(tenantId);
 

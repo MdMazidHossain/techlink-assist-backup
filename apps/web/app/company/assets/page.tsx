@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import SearchBar from '../../../components/SearchBar';
 
 const ASSET_TYPES = [
   { value: 'LAPTOP', label: 'Laptop' }, { value: 'DESKTOP', label: 'Desktop' },
@@ -24,6 +25,9 @@ export default function AssetsPage() {
   const [assignTo, setAssignTo] = useState<string>('');
   const [assignNotes, setAssignNotes] = useState('');
   const [activeTab, setActiveTab] = useState<'details' | 'assign' | 'history' | 'notes'>('details');
+  const [search, setSearch] = useState('');
+  const [fType, setFType] = useState('');
+  const [fStatus, setFStatus] = useState('');
 
   const getToken = () => localStorage.getItem('token');
 
@@ -33,7 +37,7 @@ export default function AssetsPage() {
     const headers = { Authorization: `Bearer ${token}` };
     try {
       const [a, u] = await Promise.all([
-        fetch('/api/assets', { headers }).then(r => r.json()),
+        fetch('/api/assets?search=' + encodeURIComponent(search) + '&type=' + fType + '&status=' + fStatus, { headers }).then(r => r.json()),
         fetch('/api/users', { headers }).then(r => r.json()),
       ]);
       setAssets(Array.isArray(a) ? a : []);
@@ -42,7 +46,7 @@ export default function AssetsPage() {
     finally { setLoading(false); }
   };
 
-  useEffect(() => { fetchAll(); }, []);
+  useEffect(() => { fetchAll(); }, [search, fType, fStatus]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,7 +131,22 @@ export default function AssetsPage() {
         </form>
       )}
 
-      {loading ? <p className="text-slate-400">Loading...</p> : assets.length === 0 ? <p className="text-slate-400">No assets found.</p> : (
+      <div className="flex flex-wrap gap-2 items-center mb-4">
+        <SearchBar onSearch={setSearch} placeholder="Search asset name, serial number, or assigned user..." />
+        <select value={fType} onChange={(e) => setFType(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white">
+          <option value="">All Types</option>
+          {ASSET_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+        <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white">
+          <option value="">All Status</option>
+          <option value="IN_USE">In Use</option>
+          <option value="IN_STORAGE">In Storage</option>
+          <option value="UNDER_MAINTENANCE">Under Maintenance</option>
+          <option value="RETIRED">Retired</option>
+        </select>
+      </div>
+
+      {loading ? <p className="text-slate-400">Loading...</p> : assets.length === 0 ? <p className="text-slate-400">{(search || fType || fStatus) ? 'No results found' : 'No assets found.'}</p> : (
         <>
         <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
           <table className="w-full text-left">

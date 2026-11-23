@@ -108,7 +108,7 @@ export default function AssetsPage() {
   return (
     <div className="p-4 md:p-8">
       <div className="flex justify-between items-center mb-6">
-        <h2 className="text-3xl font-bold">Assets</h2>
+        <h2 className="text-2xl md:text-3xl font-bold">Assets</h2>
         <button onClick={() => setShowForm(!showForm)} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold">
           {showForm ? 'Cancel' : '+ Add Asset'}
         </button>
@@ -128,7 +128,8 @@ export default function AssetsPage() {
       )}
 
       {loading ? <p className="text-slate-400">Loading...</p> : assets.length === 0 ? <p className="text-slate-400">No assets found.</p> : (
-        <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden">
+        <>
+        <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-slate-700">
               <tr>
@@ -172,6 +173,29 @@ export default function AssetsPage() {
             </tbody>
           </table>
         </div>
+        <div className="md:hidden space-y-3">
+          {assets.map((a) => (
+            <div key={a.id} className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+              <div className="flex justify-between items-start gap-3 mb-2">
+                <div className="min-w-0">
+                  <p className="font-semibold break-words">{a.name}</p>
+                  <p className="text-xs text-slate-400">{a.type} • <span className="font-mono">{a.serialNumber || 'N/A'}</span></p>
+                </div>
+                <span className={`px-2 py-1 rounded text-xs font-semibold whitespace-nowrap ${
+                  a.status === 'IN_USE' ? 'bg-green-500/20 text-green-400' :
+                  a.status === 'IN_STORAGE' ? 'bg-blue-500/20 text-blue-400' :
+                  a.status === 'UNDER_MAINTENANCE' ? 'bg-yellow-500/20 text-yellow-400' :
+                  'bg-slate-500/20 text-slate-400'
+                }`}>{a.status}</span>
+              </div>
+              <p className="text-sm text-slate-300 mb-3">
+                {a.assignedTo ? a.assignedTo.firstName + ' ' + a.assignedTo.lastName : <span className="text-slate-500">Unassigned</span>}
+              </p>
+              <button onClick={() => openDetails(a)} className="w-full px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded text-sm font-semibold">Manage</button>
+            </div>
+          ))}
+        </div>
+      </>
       )}
 
       {selected && (
@@ -185,7 +209,7 @@ export default function AssetsPage() {
               <button onClick={() => setSelected(null)} className="text-slate-400 hover:text-white text-2xl">✕</button>
             </div>
 
-            <div className="flex gap-2 mb-4 border-b border-slate-700">
+            <div className="flex gap-2 mb-4 border-b border-slate-700 overflow-x-auto whitespace-nowrap">
               {[
                 { key: 'details', label: '📋 Details' },
                 { key: 'assign', label: '👤 Assign' },

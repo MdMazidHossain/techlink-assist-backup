@@ -43,9 +43,9 @@ export class RecruitmentController {
   }
 
   @Get('circulars/:id/applicants')
-  applicants(@Req() req: AuthReq, @Param('id') id: string, @Query('status') status?: string, @Query('search') search?: string) {
+  applicants(@Req() req: AuthReq, @Param('id') id: string, @Query('status') status?: string, @Query('search') search?: string, @Query('minScore') minScore?: string) {
     this.assertAdmin(req);
-    return this.service.listApplicants(req.user.tenantId, id, status, search);
+    return this.service.listApplicants(req.user.tenantId, id, status, search, minScore);
   }
 
   @Post('circulars/:id/auto-shortlist')

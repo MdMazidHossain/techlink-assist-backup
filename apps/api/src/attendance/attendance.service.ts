@@ -875,7 +875,7 @@ export class AttendanceService {
   }
 
   // ================= REPORTS =================
-  async getDailyReport(tenantId: string, date?: string) {
+  async getDailyReport(tenantId: string, date?: string, search?: string, statusFilter?: string) {
     const d = date || (await this.todayString(tenantId));
     if (!isValidDate(d)) throw new BadRequestException('Date must be YYYY-MM-DD');
 
@@ -913,17 +913,28 @@ export class AttendanceService {
       offOrHoliday: rows.filter((r) => r.status === 'WEEKLY_OFF' || r.status === 'HOLIDAY').length,
     };
 
-    return { date: d, counts, rows };
+    return { date: d, counts, rows: this.filterReportRows(rows, search, statusFilter) };
   }
 
-  async getMonthlyReport(tenantId: string, month?: string) {
+  private filterReportRows<T extends { name: string; email: string }>(rows: T[], search?: string, status?: string): T[] {
+    const tokens = String(search || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const st = String(status || '').trim().toUpperCase();
+    return rows.filter((r: any) => {
+      if (st && st !== 'ALL' && r.status !== st) return false;
+      if (tokens.length === 0) return true;
+      const hay = (String(r.name || '') + ' ' + String(r.email || '')).toLowerCase();
+      return tokens.every((t) => hay.indexOf(t) !== -1);
+    });
+  }
+
+  async getMonthlyReport(tenantId: string, month?: string, search?: string) {
     const m = month || (await this.todayString(tenantId)).slice(0, 7);
     const data = await this.getMonthData(tenantId, m);
     return {
       month: data.month,
       totalWorkingDays: data.totalWorkingDays,
       holidays: data.holidays,
-      users: data.users.map((u) => ({
+      users: this.filterReportRows(data.users, search).map((u) => ({
         userId: u.userId,
         name: u.name,
         email: u.email,

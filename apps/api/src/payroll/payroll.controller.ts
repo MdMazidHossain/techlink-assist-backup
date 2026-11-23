@@ -65,8 +65,8 @@ export class PayrollController {
 
   @Get('list')
   @RequirePermissions('MANAGE_PAYROLL')
-  list(@Req() req: AuthReq, @Query('month') month?: string) {
-    return this.service.list(req.user.tenantId, month);
+  list(@Req() req: AuthReq, @Query('month') month?: string, @Query('search') search?: string, @Query('status') status?: string) {
+    return this.service.list(req.user.tenantId, month, search, status);
   }
 
   @Patch(':id/bonus')

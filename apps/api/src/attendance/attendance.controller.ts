@@ -140,13 +140,13 @@ export class AttendanceController {
   // ----- Reports -----
   @Get('report/daily')
   @RequirePermissions('VIEW_ATTENDANCE_REPORTS')
-  daily(@Req() req: AuthReq, @Query('date') date?: string) {
-    return this.service.getDailyReport(req.user.tenantId, date);
+  daily(@Req() req: AuthReq, @Query('date') date?: string, @Query('search') search?: string, @Query('status') status?: string) {
+    return this.service.getDailyReport(req.user.tenantId, date, search, status);
   }
 
   @Get('report/monthly')
   @RequirePermissions('VIEW_ATTENDANCE_REPORTS')
-  monthly(@Req() req: AuthReq, @Query('month') month?: string) {
-    return this.service.getMonthlyReport(req.user.tenantId, month);
+  monthly(@Req() req: AuthReq, @Query('month') month?: string, @Query('search') search?: string) {
+    return this.service.getMonthlyReport(req.user.tenantId, month, search);
   }
 }

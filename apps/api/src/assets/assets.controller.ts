@@ -1,9 +1,41 @@
-import { Controller, Get, Post, Patch, Body, Param, Req, UseGuards, NotFoundException } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, Req, UseGuards, NotFoundException } from '@nestjs/common';
 import { Request } from 'express';
 import { AssetsService } from './assets.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TenantGuard } from '../auth/tenant.guard';
 import { PrismaService } from '../prisma/prisma.service';
+
+const ASSET_TYPE_VALUES = ['LAPTOP', 'DESKTOP', 'PRINTER', 'SERVER', 'NETWORK_DEVICE', 'ROUTER', 'SWITCH', 'FIREWALL', 'MONITOR', 'PROJECTOR', 'CCTV', 'UPS', 'PHONE', 'TABLET', 'OTHER'];
+const ASSET_STATUS_VALUES = ['IN_USE', 'IN_STORAGE', 'UNDER_MAINTENANCE', 'RETIRED'];
+
+function buildAssetWhere(tenantId: string, search?: string, type?: string, status?: string): any {
+  const where: any = { tenantId };
+  const tokens = String(search || '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
+  if (tokens.length > 0) {
+    where.AND = tokens.map((t: string) => ({
+      OR: [
+        { name: { contains: t, mode: 'insensitive' } },
+        { serialNumber: { contains: t, mode: 'insensitive' } },
+        {
+          assignedTo: {
+            is: {
+              OR: [
+                { firstName: { contains: t, mode: 'insensitive' } },
+                { lastName: { contains: t, mode: 'insensitive' } },
+                { email: { contains: t, mode: 'insensitive' } },
+              ],
+            },
+          },
+        },
+      ],
+    }));
+  }
+  const ty = String(type || '').trim().toUpperCase();
+  if (ASSET_TYPE_VALUES.includes(ty)) where.type = ty;
+  const st = String(status || '').trim().toUpperCase();
+  if (ASSET_STATUS_VALUES.includes(st)) where.status = st;
+  return where;
+}
 
 @Controller('assets')
 @UseGuards(JwtAuthGuard, TenantGuard)
@@ -14,9 +46,9 @@ export class AssetsController {
   ) {}
 
   @Get()
-  findAll(@Req() req: Request & { user: any }) {
+  findAll(@Req() req: Request & { user: any }, @Query('search') search?: string, @Query('type') type?: string, @Query('status') status?: string) {
     return this.prisma.asset.findMany({
-      where: { tenantId: req.user.tenantId },
+      where: buildAssetWhere(req.user.tenantId, search, type, status),
       include: {
         assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
       },

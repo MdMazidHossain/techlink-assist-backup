@@ -6,6 +6,7 @@ import { AttendanceService } from '../attendance/attendance.service';
 import { LeavePolicyService } from './leave-policy.service';
 import { LeaveBalanceService } from './leave-balance.service';
 import { EmailService } from '../email/email.service';
+import { LeaveAccessService } from './leave-access.service';
 
 function ymdOf(d: any): string {
   return new Date(d).toISOString().slice(0, 10);
@@ -25,13 +26,12 @@ export class LeaveService {
     private policies: LeavePolicyService,
     private balances: LeaveBalanceService,
     private mailer: EmailService,
+    private access: LeaveAccessService,
   ) {}
 
   private async canApprove(user: any): Promise<boolean> {
-    if (user.role === 'COMPANY_ADMIN' || user.role === 'SUPER_ADMIN') return true;
-    const u = await this.prisma.user.findUnique({ where: { id: user.userId }, select: { permissions: true } });
-    const perms: any[] = u && Array.isArray(u.permissions) ? (u.permissions as any[]) : [];
-    return perms.includes('approve_leave');
+    // Company Owner + users with the approve_leave permission (any role)
+    return this.access.canApprove(user);
   }
 
   // enableLeaveNotifications = false  ->  no leave notifications at all
@@ -88,17 +88,9 @@ export class LeaveService {
     }
   }
 
-  // HR = Company Admin + anyone with the approve_leave permission
+  // Company Owner + everyone with the approve_leave permission
   private async hrUsers(tenantId: string) {
-    const users = await this.prisma.user.findMany({
-      where: { tenantId, status: 'ACTIVE', role: { not: 'SUPER_ADMIN' } },
-      select: { id: true, email: true, role: true, permissions: true },
-    });
-    return users.filter((u) => {
-      if (u.role === 'COMPANY_ADMIN') return true;
-      const perms: any[] = Array.isArray(u.permissions) ? (u.permissions as any[]) : [];
-      return perms.includes('approve_leave');
-    });
+    return this.access.approvers(tenantId);
   }
 
   // Employee applied: Supervisor + HR get Email + Notification
@@ -111,14 +103,14 @@ export class LeaveService {
     ];
 
     const hr = await this.hrUsers(tenantId);
-    const hrHtml = this.mailHtml('New Leave Request', lines, '/company/leave');
     for (const h of hr) {
       if (h.id === user.userId) continue;
-      // Company admins already get the in-app notification from create()
-      if (h.role !== 'COMPANY_ADMIN') {
-        await this.safeNotify(tenantId, h.id, 'New Leave Request', leave.userName + ' requested ' + typeName + ' (' + range + ')', '/company/leave');
+      const hrLink = h.role === 'COMPANY_ADMIN' ? '/company/leave' : '/employee/leave-approvals';
+      await this.safeNotify(tenantId, h.id, 'New Leave Request', leave.userName + ' requested ' + typeName + ' (' + range + ')', hrLink);
+      // The Company Owner is never emailed, only notified in the app
+      if (!h.isOwner) {
+        await this.safeMail(tenantId, h.email, '[TechLink Assist] New Leave Request', this.mailHtml('New Leave Request', lines, hrLink));
       }
-      await this.safeMail(tenantId, h.email, '[TechLink Assist] New Leave Request', hrHtml);
     }
 
     if (supervisor) {
@@ -162,7 +154,24 @@ export class LeaveService {
 
     const out: any[] = [];
     for (const r of rows) {
-      const item: any = { ...r, leaveTypeName: names.get(r.leaveType) || prettyType(r.leaveType) };
+      // WD_PATCHED
+      let workingDays: number | undefined = undefined;
+      try {
+        const wd = await this.attendance.calculateWorkingDays(tenantId, r.userId, ymdOf(r.startDate), ymdOf(r.endDate));
+        workingDays = r.isHalfDay ? 0.5 : wd.total;
+      } catch (e: any) {}
+      const item: any = { ...r, leaveTypeName: names.get(r.leaveType) || prettyType(r.leaveType), workingDays };
+      if (!approver) {
+        const supRej = r.status === 'PENDING' && (r as any).supervisorStatus === 'REJECTED';
+        if (supRej) {
+          item.status = 'REJECTED';
+          item.rejectionReason = (r as any).supervisorNote || r.rejectionReason;
+        }
+        delete item.supervisor;
+        delete item.supervisorId;
+        delete item.supervisorStatus;
+        delete item.supervisorNote;
+      }
       if (approver && r.status === 'PENDING') {
         try {
           item.balance = await this.balances.snapshot(tenantId, r);
@@ -191,7 +200,16 @@ export class LeaveService {
       } catch (e: any) {
         workingDays = undefined;
       }
-      out.push({ ...r, leaveTypeName: names.get(r.leaveType) || prettyType(r.leaveType), workingDays });
+      const { supervisor, supervisorId, supervisorStatus, supervisorNote, ...rest } = r as any;
+      // Supervisor Approve stays hidden (PENDING). Supervisor Reject is shown as REJECTED.
+      const supRej = r.status === 'PENDING' && supervisorStatus === 'REJECTED';
+      out.push({
+        ...rest,
+        status: supRej ? 'REJECTED' : r.status,
+        rejectionReason: supRej ? (supervisorNote || r.rejectionReason) : r.rejectionReason,
+        leaveTypeName: names.get(r.leaveType) || prettyType(r.leaveType),
+        workingDays,
+      });
     }
     return out;
   }
@@ -226,6 +244,7 @@ export class LeaveService {
         tenantId,
         userId: user.userId,
         status: { in: ['PENDING', 'APPROVED'] },
+        NOT: { status: 'PENDING', supervisorStatus: 'REJECTED' },
         startDate: { lte: end },
         endDate: { gte: start },
       },
@@ -274,19 +293,7 @@ export class LeaveService {
       changes: { leaveType, startDate: ymdOf(start), endDate: ymdOf(end) },
     });
 
-    const admins = await this.prisma.user.findMany({
-      where: { tenantId, role: 'COMPANY_ADMIN', status: 'ACTIVE', id: { not: user.userId } },
-      select: { id: true },
-    });
-    for (const a of admins) {
-      await this.safeNotify(
-        tenantId,
-        a.id,
-        'New Leave Request',
-        leave.userName + ' requested ' + policy.name + ' (' + ymdOf(start) + ' to ' + ymdOf(end) + ')',
-        '/company/leave',
-      );
-    }
+    // Notifications and emails for new requests are sent by notifyNewLeave() below.
 
     await this.notifyNewLeave(tenantId, user, leave, policy.name, supervisor);
 

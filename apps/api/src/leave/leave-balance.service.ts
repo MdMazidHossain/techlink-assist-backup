@@ -203,6 +203,155 @@ export class LeaveBalanceService {
     return { year, allocated: b.allocated, used: b.used, remaining: b.remaining };
   }
 
+  // Admin: month-wise leave report of ALL active employees (csv or pdf)
+  async exportMonth(tenantId: string, monthInput?: any, yearInput?: any, formatInput?: any) {
+    const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const now = new Date();
+    const year = parseYear(yearInput, now.getUTCFullYear());
+    const mRaw = monthInput === undefined || monthInput === null ? '' : String(monthInput);
+    let month = /^\d{1,2}$/.test(mRaw) ? Number(mRaw) : now.getUTCMonth() + 1;
+    if (month < 0 || month > 12) month = now.getUTCMonth() + 1;
+    const from = month === 0 ? new Date(Date.UTC(year, 0, 1)) : new Date(Date.UTC(year, month - 1, 1));
+    const to = month === 0 ? new Date(Date.UTC(year + 1, 0, 1)) : new Date(Date.UTC(year, month, 1));
+    const periodLabel = month === 0 ? String(year) : MONTH_NAMES[month - 1] + ' ' + year;
+    const isPdf = String(formatInput || '').toLowerCase() === 'pdf';
+
+    const users = await this.prisma.user.findMany({
+      where: { tenantId, status: 'ACTIVE', role: { not: 'SUPER_ADMIN' } },
+      select: { id: true, firstName: true, lastName: true, email: true, employeeId: true, department: { select: { name: true } } },
+      orderBy: { firstName: 'asc' },
+    });
+    const leaves = await this.prisma.leaveRequest.findMany({
+      where: { tenantId, startDate: { lt: to }, endDate: { gte: from } },
+      orderBy: { startDate: 'asc' },
+    });
+    const pols = await this.prisma.leavePolicy.findMany({ where: { tenantId }, select: { leaveType: true, name: true } });
+    const names = new Map<string, string>();
+    pols.forEach((p) => names.set(p.leaveType, p.name));
+
+    const byUser = new Map<string, any[]>();
+    leaves.forEach((l) => {
+      if (!byUser.has(l.userId)) byUser.set(l.userId, []);
+      byUser.get(l.userId)!.push(l);
+    });
+
+    const head = ['Employee ID', 'Employee', 'Email', 'Department', 'Leave Type', 'From', 'To', 'Days', 'Status', 'Reason'];
+    const rows: string[][] = [];
+    let requestCount = 0;
+    let approvedDays = 0;
+    for (const u of users) {
+      const name = (u.firstName + ' ' + u.lastName).trim();
+      const dept = u.department ? u.department.name : '';
+      const list = byUser.get(u.id) || [];
+      if (list.length === 0) {
+        rows.push([u.employeeId || '', name, u.email, dept, 'No leave', '', '', '', '', '']);
+        continue;
+      }
+      for (const l of list) {
+        const s = ymdOf(l.startDate);
+        const e = ymdOf(l.endDate);
+        let days = Math.round((new Date(e).getTime() - new Date(s).getTime()) / 86400000) + 1;
+        try {
+          const wd = await this.attendance.calculateWorkingDays(tenantId, u.id, s, e);
+          days = wd.total;
+        } catch (ex) {}
+        if (l.isHalfDay) days = 0.5;
+        const st = String(l.status);
+        if (st === 'APPROVED') approvedDays += days;
+        requestCount++;
+        rows.push([
+          u.employeeId || '',
+          name,
+          u.email,
+          dept,
+          (names.get(l.leaveType) || l.leaveType) + (l.isHalfDay ? ' (Half-day)' : ''),
+          s,
+          e,
+          String(days),
+          st,
+          l.reason || '',
+        ]);
+      }
+    }
+
+    const fileBase = 'leave-report-' + year + '-' + (month === 0 ? 'all' : String(month).padStart(2, '0'));
+
+    if (isPdf) {
+      const subtitle =
+        periodLabel + '  |  Employees: ' + users.length + '  |  Leave requests: ' + requestCount + '  |  Approved days: ' + approvedDays;
+      const widths = [55, 110, 140, 80, 80, 55, 55, 30, 55, 122];
+      const buffer = await this.buildLeavePdf('Leave Report', subtitle, head, widths, rows);
+      return { filename: fileBase + '.pdf', contentType: 'application/pdf', buffer };
+    }
+
+    // CSV (UTF-8 with BOM so Excel shows Bengali names correctly)
+    const cell = (v: any) => {
+      let s = String(v === undefined || v === null ? '' : v);
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return '"' + s.replace(/"/g, '""') + '"';
+    };
+    const lines = [head].concat(rows).map((r) => r.map(cell).join(','));
+    const csv = '\uFEFF' + lines.join('\r\n') + '\r\n';
+    return { filename: fileBase + '.csv', contentType: 'text/csv; charset=utf-8', buffer: Buffer.from(csv, 'utf8') };
+  }
+
+  // Simple landscape table PDF (built-in font, so non-English letters show as ?)
+  private buildLeavePdf(title: string, subtitle: string, head: string[], widths: number[], rows: string[][]): Promise<Buffer> {
+    const PDFDocument = require('pdfkit');
+    const clean = (v: any) => String(v === undefined || v === null ? '' : v).replace(/[^\x20-\x7E]/g, '?');
+    return new Promise<Buffer>((resolve, reject) => {
+      const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 30 });
+      const chunks: Buffer[] = [];
+      doc.on('data', (c: Buffer) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      const left = 30;
+      const rowH = 18;
+      const bottom = 540;
+
+      const drawHead = (y: number) => {
+        doc.save();
+        doc.rect(left, y, widths.reduce((a, b) => a + b, 0), rowH).fill('#1e293b');
+        doc.restore();
+        let x = left;
+        doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
+        head.forEach((h, i) => {
+          doc.text(clean(h), x + 3, y + 5, { width: widths[i] - 6, height: 10, ellipsis: true, lineBreak: false });
+          x += widths[i];
+        });
+      };
+
+      doc.font('Helvetica-Bold').fontSize(16).fillColor('#000000').text(clean(title), left, 30);
+      doc.font('Helvetica').fontSize(9).fillColor('#555555').text(clean(subtitle), left, 52);
+
+      let y = 72;
+      drawHead(y);
+      y += rowH;
+      rows.forEach((r, ri) => {
+        if (y + rowH > bottom) {
+          doc.addPage();
+          y = 30;
+          drawHead(y);
+          y += rowH;
+        }
+        if (ri % 2 === 1) {
+          doc.save();
+          doc.rect(left, y, widths.reduce((a, b) => a + b, 0), rowH).fill('#f1f5f9');
+          doc.restore();
+        }
+        let x = left;
+        doc.font('Helvetica').fontSize(7.5).fillColor('#000000');
+        r.forEach((c, i) => {
+          doc.text(clean(c), x + 3, y + 5, { width: widths[i] - 6, height: 10, ellipsis: true, lineBreak: false });
+          x += widths[i];
+        });
+        y += rowH;
+      });
+      doc.end();
+    });
+  }
+
   // Admin: one employee's leave requests for one month (month = 0 -> whole year)
   async details(tenantId: string, userId: string, monthInput?: any, yearInput?: any) {
     const user = await this.prisma.user.findFirst({

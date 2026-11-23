@@ -5,7 +5,33 @@ import { PrismaService } from '../prisma/prisma.service';
 export class InventoryService {
   constructor(private prisma: PrismaService) {}
 
-  async getAllItems(tenantId: string) {
+  async getAllItems(tenantId: string, search?: string, category?: string, stockStatus?: string) {
+    const where: any = { tenantId };
+    const tokens = String(search || '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
+    if (tokens.length > 0) {
+      where.AND = tokens.map((t: string) => ({
+        OR: [
+          { name: { contains: t, mode: 'insensitive' } },
+          { sku: { contains: t, mode: 'insensitive' } },
+        ],
+      }));
+    }
+    const cat = String(category || '').trim();
+    if (cat && cat.toUpperCase() !== 'ALL') where.category = { equals: cat, mode: 'insensitive' };
+    const found = await this.prisma.inventoryItem.findMany({ where, orderBy: { name: 'asc' } });
+    const mapped = found.map((item) => ({
+      ...item,
+      isLowStock: item.quantity <= item.minStock,
+      stockStatus: item.quantity === 0 ? 'OUT_OF_STOCK' : item.quantity <= item.minStock ? 'LOW_STOCK' : 'IN_STOCK',
+    }));
+    const ss = String(stockStatus || '').trim().toUpperCase();
+    if (ss === 'IN_STOCK' || ss === 'LOW_STOCK' || ss === 'OUT_OF_STOCK') {
+      return mapped.filter((i) => i.stockStatus === ss);
+    }
+    return mapped;
+  }
+
+  async getAllItemsUnfiltered(tenantId: string) {
     const items = await this.prisma.inventoryItem.findMany({
       where: { tenantId },
       orderBy: { name: 'asc' },

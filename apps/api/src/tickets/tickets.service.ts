@@ -21,7 +21,7 @@ export class TicketsService {
     tenantId: string,
     userId: string,
     role: string,
-    filters: { createdByMe?: boolean; assignedToMe?: boolean } = {},
+    filters: { createdByMe?: boolean; assignedToMe?: boolean; search?: string; status?: string; priority?: string; target?: string } = {},
   ) {
     const where: any = { tenantId };
 
@@ -43,6 +43,35 @@ export class TicketsService {
         { assignedToId: userId },
       ];
     }
+
+    const andList: any[] = [];
+    const searchTokens = String(filters.search || '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
+    for (const tok of searchTokens) {
+      andList.push({
+        OR: [
+          { ticketNumber: { contains: tok, mode: 'insensitive' } },
+          { subject: { contains: tok, mode: 'insensitive' } },
+          {
+            createdBy: {
+              is: {
+                OR: [
+                  { firstName: { contains: tok, mode: 'insensitive' } },
+                  { lastName: { contains: tok, mode: 'insensitive' } },
+                  { email: { contains: tok, mode: 'insensitive' } },
+                ],
+              },
+            },
+          },
+        ],
+      });
+    }
+    if (andList.length > 0) where.AND = andList;
+    const stF = String(filters.status || '').trim().toUpperCase();
+    if (['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'].includes(stF)) where.status = stF;
+    const prF = String(filters.priority || '').trim().toUpperCase();
+    if (['LOW', 'MEDIUM', 'HIGH', 'URGENT'].includes(prF)) where.priority = prF;
+    const tgF = String(filters.target || '').trim();
+    if (tgF) where.target = { equals: tgF, mode: 'insensitive' };
 
     const tickets = await this.prisma.ticket.findMany({
       where,

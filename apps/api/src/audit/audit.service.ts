@@ -60,10 +60,43 @@ export class AuditService {
     }
   }
 
-  async getLogs(tenantId: string, filters: { action?: string; userId?: string; limit?: number } = {}) {
+  async getLogs(
+    tenantId: string,
+    filters: { action?: string; userId?: string; limit?: number; search?: string; from?: string; to?: string } = {},
+  ) {
     const where: any = { tenantId };
     if (filters.action) where.action = filters.action;
     if (filters.userId) where.userId = filters.userId;
+
+    const s = String(filters.search || '').trim();
+    if (s) {
+      where.OR = [
+        { action: { contains: s, mode: 'insensitive' } },
+        { entity: { contains: s, mode: 'insensitive' } },
+        {
+          user: {
+            is: {
+              OR: [
+                { email: { contains: s, mode: 'insensitive' } },
+                { firstName: { contains: s, mode: 'insensitive' } },
+                { lastName: { contains: s, mode: 'insensitive' } },
+              ],
+            },
+          },
+        },
+      ];
+    }
+
+    const range: any = {};
+    if (filters.from) {
+      const f = new Date(filters.from);
+      if (!isNaN(f.getTime())) range.gte = f;
+    }
+    if (filters.to) {
+      const t = new Date(filters.to);
+      if (!isNaN(t.getTime())) range.lte = t;
+    }
+    if (range.gte || range.lte) where.createdAt = range;
 
     const logs = await this.prisma.auditLog.findMany({
       where,
@@ -75,6 +108,16 @@ export class AuditService {
     });
 
     return logs;
+  }
+
+  async actions(tenantId: string) {
+    const rows = await this.prisma.auditLog.findMany({
+      where: { tenantId },
+      distinct: ['action'],
+      select: { action: true },
+      orderBy: { action: 'asc' },
+    });
+    return rows.map((r) => r.action);
   }
 
   async getStats(tenantId: string) {

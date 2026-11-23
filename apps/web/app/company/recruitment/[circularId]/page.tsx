@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { api, downloadBlob } from '../../../../components/hrApi';
+import SearchBar from '../../../../components/SearchBar';
 
 const STATUSES = ['PENDING', 'SHORTLISTED', 'REJECTED', 'INTERVIEWED', 'HIRED'];
 const INPUT = 'w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg';
@@ -24,6 +25,7 @@ export default function ApplicantsPage() {
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [minScore, setMinScore] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [threshold, setThreshold] = useState('50');
   const [busy, setBusy] = useState(false);
@@ -37,7 +39,7 @@ export default function ApplicantsPage() {
   const load = useCallback(async () => {
     if (!localStorage.getItem('token')) { window.location.href = '/login'; return; }
     try {
-      const q = '?status=' + encodeURIComponent(status) + '&search=' + encodeURIComponent(search.trim());
+      const q = '?status=' + encodeURIComponent(status) + '&search=' + encodeURIComponent(search.trim()) + '&minScore=' + minScore;
       const d = await api('/recruitment/circulars/' + circularId + '/applicants' + q);
       setCircular(d.circular);
       setApplicants(Array.isArray(d.applicants) ? d.applicants : []);
@@ -46,10 +48,10 @@ export default function ApplicantsPage() {
     } finally {
       setLoading(false);
     }
-  }, [circularId, status, search]);
+  }, [circularId, status, search, minScore]);
 
   useEffect(() => {
-    const t = setTimeout(load, 250);
+    const t = setTimeout(load, 0);
     return () => clearTimeout(t);
   }, [load]);
 
@@ -132,11 +134,18 @@ export default function ApplicantsPage() {
       {err && <div className="bg-red-500/20 border border-red-500 text-red-400 p-3 rounded-lg mb-4 text-sm">{err}</div>}
       {msg && <div className="bg-green-500/20 border border-green-500 text-green-400 p-3 rounded-lg mb-4 text-sm">{msg}</div>}
 
-      <div className="bg-slate-800 border border-slate-700 rounded-xl p-4 mb-4 grid grid-cols-1 md:grid-cols-4 gap-3">
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or email" className={INPUT} />
+      <div className="bg-slate-800 border border-slate-700 rounded-xl p-4 mb-4 grid grid-cols-1 md:grid-cols-5 gap-3">
+        <SearchBar onSearch={setSearch} placeholder="Search name or email" />
         <select value={status} onChange={(e) => setStatus(e.target.value)} className={INPUT}>
           <option value="ALL">All statuses</option>
           {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <select value={minScore} onChange={(e) => setMinScore(e.target.value)} className={INPUT}>
+          <option value="">Any match score</option>
+          <option value="30">Score 30% and above</option>
+          <option value="50">Score 50% and above</option>
+          <option value="70">Score 70% and above</option>
+          <option value="90">Score 90% and above</option>
         </select>
         <div className="flex gap-2 md:col-span-2">
           <input type="number" min={0} max={100} value={threshold} onChange={(e) => setThreshold(e.target.value)} title="Minimum match score" className="w-24 px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg" />
@@ -151,7 +160,7 @@ export default function ApplicantsPage() {
       </div>
 
       {loading ? <p className="text-slate-400">Loading...</p> : applicants.length === 0 ? (
-        <div className="bg-slate-800 border border-slate-700 rounded-xl p-8 text-center text-slate-400">No applicants found.</div>
+        <div className="bg-slate-800 border border-slate-700 rounded-xl p-8 text-center text-slate-400">{(search || status !== 'ALL' || minScore) ? 'No results found' : 'No applicants found.'}</div>
       ) : (
         <div className="space-y-3">
           {applicants.map((a) => (

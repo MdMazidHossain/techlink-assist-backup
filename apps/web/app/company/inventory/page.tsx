@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import SearchBar from '../../../components/SearchBar';
 
 export default function InventoryPage() {
   const [items, setItems] = useState<any[]>([]);
@@ -12,6 +13,8 @@ export default function InventoryPage() {
   const [stockQty, setStockQty] = useState(1);
   const [stockNotes, setStockNotes] = useState('');
   const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
 
   const getToken = () => localStorage.getItem('token');
 
@@ -21,7 +24,7 @@ export default function InventoryPage() {
     const headers = { Authorization: `Bearer ${token}` };
     try {
       const [iRes, sRes] = await Promise.all([
-        fetch('/api/inventory', { headers }).then(r => r.json()),
+        fetch('/api/inventory?search=' + encodeURIComponent(search) + '&category=' + encodeURIComponent(category), { headers }).then(r => r.json()),
         fetch('/api/inventory/stats', { headers }).then(r => r.json()),
       ]);
       setItems(Array.isArray(iRes) ? iRes : []);
@@ -30,7 +33,7 @@ export default function InventoryPage() {
     finally { setLoading(false); }
   };
 
-  useEffect(() => { fetchData(); }, []);
+  useEffect(() => { fetchData(); }, [search, category]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,6 +146,21 @@ export default function InventoryPage() {
         </form>
       )}
 
+      <div className="flex flex-wrap gap-2 items-center mb-4">
+        <SearchBar onSearch={setSearch} placeholder="Search by item name or SKU..." />
+        <select value={category} onChange={(e) => setCategory(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white">
+          <option value="">All Categories</option>
+          <option value="Peripherals">Peripherals</option>
+          <option value="Cables">Cables</option>
+          <option value="Hardware">Hardware</option>
+          <option value="Networking">Networking</option>
+          <option value="Power">Power</option>
+          <option value="Printer">Printer</option>
+          <option value="Stationery">Stationery</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+
       {/* Filter */}
       <div className="flex flex-wrap gap-2 mb-4">
         <button onClick={() => setFilter('all')} className={`px-4 py-1 rounded-lg text-sm font-semibold ${filter === 'all' ? 'bg-blue-600' : 'bg-slate-700 hover:bg-slate-600'}`}>All ({items.length})</button>
@@ -151,7 +169,7 @@ export default function InventoryPage() {
       </div>
 
       {loading ? <p className="text-slate-400">Loading...</p> : filteredItems.length === 0 ? (
-        <p className="text-slate-400">No items found.</p>
+        <p className="text-slate-400">{(search || category) ? 'No results found' : 'No items found.'}</p>
       ) : (
         <>
         <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">

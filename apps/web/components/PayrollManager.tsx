@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api, currentMonthString, openPayslip, downloadBlob } from './hrApi';
 import PayslipEditor from './PayslipEditor';
+import SearchBar from './SearchBar';
 
 const money = (n: any) => Number(n || 0).toFixed(2);
 
@@ -14,10 +15,12 @@ export default function PayrollManager() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [editSlip, setEditSlip] = useState<any>(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
 
   const loadSlips = async () => {
     try {
-      const d = await api('/payroll/list?month=' + month);
+      const d = await api('/payroll/list?month=' + month + '&search=' + encodeURIComponent(search) + '&status=' + statusFilter);
       setSlips(Array.isArray(d) ? d : []);
     } catch (e: any) {
       setErr(e.message || 'Failed to load salary slips');
@@ -48,7 +51,7 @@ export default function PayrollManager() {
   };
 
   useEffect(() => { loadStructure(); }, []);
-  useEffect(() => { loadSlips(); }, [month]);
+  useEffect(() => { loadSlips(); }, [month, search, statusFilter]);
 
   const setField = (id: string, field: string, value: string) => {
     setEdit({ ...edit, [id]: { ...edit[id], [field]: value } });
@@ -184,6 +187,15 @@ export default function PayrollManager() {
         </p>
       </div>
 
+      <div className="flex flex-wrap gap-2 items-center mb-4">
+        <SearchBar onSearch={setSearch} placeholder="Search by name or email..." />
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white">
+          <option value="">All (Email Status)</option>
+          <option value="SENT">Email Sent</option>
+          <option value="NOT_SENT">Not Sent</option>
+        </select>
+      </div>
+
       <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto mb-8">
         <table className="w-full text-left">
           <thead className="bg-slate-700">
@@ -201,7 +213,7 @@ export default function PayrollManager() {
           </thead>
           <tbody>
             {slips.length === 0 && (
-              <tr><td colSpan={9} className="px-4 py-6 text-slate-400 text-center">No salary slips for {month}. Click Generate Payroll.</td></tr>
+              <tr><td colSpan={9} className="px-4 py-6 text-slate-400 text-center">{(search || statusFilter) ? 'No results found' : 'No salary slips for ' + month + '. Click Generate Payroll.'}</td></tr>
             )}
             {slips.map((s) => (
               <tr key={s.id} className="border-t border-slate-700">

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, currentMonthString, openPayslip, downloadBlob } from './hrApi';
+import PayslipEditor from './PayslipEditor';
 
 const money = (n: any) => Number(n || 0).toFixed(2);
 
@@ -12,6 +13,7 @@ export default function PayrollManager() {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editSlip, setEditSlip] = useState<any>(null);
 
   const loadSlips = async () => {
     try {
@@ -218,6 +220,7 @@ export default function PayrollManager() {
                     <button onClick={() => setOvertime(s)} className="px-2 py-1 bg-orange-600 hover:bg-orange-500 rounded text-xs font-semibold">Overtime</button>
                     <button onClick={() => setBonus(s)} className="px-2 py-1 bg-yellow-600 hover:bg-yellow-500 rounded text-xs font-semibold">Bonus</button>
                     <button onClick={() => sendOne(s.id)} className="px-2 py-1 bg-purple-600 hover:bg-purple-500 rounded text-xs font-semibold">Email</button>
+                    <button onClick={() => setEditSlip(s)} className="px-2 py-1 bg-teal-600 hover:bg-teal-500 rounded text-xs font-semibold">Edit</button>
                   </div>
                 </td>
               </tr>
@@ -225,6 +228,12 @@ export default function PayrollManager() {
           </tbody>
         </table>
       </div>
+
+      <PayslipEditor
+        slip={editSlip}
+        onClose={() => setEditSlip(null)}
+        onSaved={() => { setEditSlip(null); setMsg('Salary slip updated'); loadSlips(); }}
+      />
 
       <h3 className="text-lg font-semibold mb-1">Salary Structure</h3>
       <p className="text-xs text-slate-500 mb-3">Overtime rate 0 means the default overtime rate from Attendance &gt; Default Settings is used.</p>

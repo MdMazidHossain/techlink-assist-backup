@@ -1,5 +1,5 @@
-import { Controller, Get, Put, Post, Body, Param, Query, Req, UseGuards, ForbiddenException } from '@nestjs/common';
-import { Request } from 'express';
+import { Controller, Get, Put, Post, Body, Param, Query, Req, Res, UseGuards, ForbiddenException } from '@nestjs/common';
+import { Request, Response } from 'express';
 import { LeaveBalanceService } from './leave-balance.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TenantGuard } from '../auth/tenant.guard';
@@ -22,6 +22,22 @@ export class LeaveBalanceController {
   list(@Req() req: AuthReq, @Query('year') year?: string) {
     this.assertAdmin(req);
     return this.service.yearBalances(req.user.tenantId, year);
+  }
+
+  // Month-wise report of all employees: format = csv (opens in Excel) or pdf. month = 0 -> whole year
+  @Get('export')
+  async exportMonth(
+    @Req() req: AuthReq,
+    @Res() res: Response,
+    @Query('month') month?: string,
+    @Query('year') year?: string,
+    @Query('format') format?: string,
+  ) {
+    this.assertAdmin(req);
+    const out = await this.service.exportMonth(req.user.tenantId, month, year, format);
+    res.setHeader('Content-Type', out.contentType);
+    res.setHeader('Content-Disposition', 'attachment; filename="' + out.filename + '"');
+    res.send(out.buffer);
   }
 
   // month = 1..12 (month = 0 means the whole year)

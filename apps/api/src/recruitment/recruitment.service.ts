@@ -164,7 +164,7 @@ export class RecruitmentService {
   }
 
   // ---------- applicants (admin) ----------
-  async listApplicants(tenantId: string, circularId: string, status?: string, search?: string) {
+  async listApplicants(tenantId: string, circularId: string, status?: string, search?: string, minScore?: string) {
     const circ = await this.prisma.jobCircular.findFirst({ where: { id: circularId, tenantId } });
     if (!circ) throw new NotFoundException('Job circular not found');
     const offset = await this.offset(tenantId);
@@ -175,6 +175,11 @@ export class RecruitmentService {
     }
     const q = String(search || '').trim();
     if (q) where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }];
+    const ms = String(minScore === undefined || minScore === null ? '' : minScore).trim();
+    if (ms !== '') {
+      const n = Number(ms);
+      if (!isNaN(n) && n >= 0 && n <= 100) where.matchScore = { gte: n };
+    }
     const applicants = await this.prisma.applicant.findMany({ where, orderBy: [{ matchScore: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }] });
     const total = await this.prisma.applicant.count({ where: { jobCircularId: circularId } });
     return { circular: this.shape({ ...circ, _count: { applicants: total } }, offset), applicants };
