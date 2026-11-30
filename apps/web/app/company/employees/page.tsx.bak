@@ -14,6 +14,13 @@ const DEFAULT_PERMISSIONS = [
 ];
 
 const INPUT = 'w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg';
+const NO_DEPT = 'No Department';
+
+const EMPTY_FORM = {
+  firstName: '', lastName: '', email: '', password: '', role: 'EMPLOYEE',
+  departmentId: '', designationId: '', branchId: '', managerId: '',
+  employeeId: '', supervisorId: '',
+};
 
 function errText(body: any, fallback: string) {
   if (!body) return fallback;
@@ -26,42 +33,35 @@ export default function EmployeesPage() {
   const [departments, setDepartments] = useState<any[]>([]);
   const [designations, setDesignations] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
+  const [supervisors, setSupervisors] = useState<any[]>([]);
   const [allPermissions, setAllPermissions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingUser, setEditingUser] = useState<any>(null);
-  const [formData, setFormData] = useState({
-    firstName: '', lastName: '', email: '', password: '', role: 'EMPLOYEE',
-    departmentId: '', designationId: '', branchId: '', managerId: '',
-  });
+  const [formData, setFormData] = useState({ ...EMPTY_FORM });
   const [permissions, setPermissions] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const [quickCreate, setQuickCreate] = useState<'designation' | 'branch' | null>(null);
   const [quickName, setQuickName] = useState('');
+  const [search, setSearch] = useState('');
+  const [deptFilter, setDeptFilter] = useState('');
   const formRef = useRef<HTMLFormElement>(null);
 
   const getToken = () => localStorage.getItem('token');
 
-  const fetchData = async () => {
+  const loadUsers = async (s: string, d: string) => {
     const token = getToken();
     if (!token) { window.location.href = '/login'; return; }
-    const headers = { Authorization: `Bearer ${token}` };
-
+    const qs = new URLSearchParams();
+    if (s.trim()) qs.set('search', s.trim());
+    if (d) qs.set('department', d);
+    const q = qs.toString();
     try {
-      const [uRes, dRes, desRes, bRes, pRes] = await Promise.all([
-        fetch('/api/users', { headers }).then((r) => r.json()),
-        fetch('/api/organization/departments', { headers }).then((r) => r.json()),
-        fetch('/api/organization/designations', { headers }).then((r) => r.json()),
-        fetch('/api/organization/branches', { headers }).then((r) => r.json()),
-        fetch('/api/users/permissions-list', { headers }).then((r) => r.json()),
-      ]);
-      setEmployees(Array.isArray(uRes) ? uRes : []);
-      setDepartments(Array.isArray(dRes) ? dRes : []);
-      setDesignations(Array.isArray(desRes) ? desRes : []);
-      setBranches(Array.isArray(bRes) ? bRes : []);
-      setAllPermissions(Array.isArray(pRes) ? pRes : []);
+      const res = await fetch('/api/users' + (q ? '?' + q : ''), { headers: { Authorization: `Bearer ${token}` } });
+      const json = await res.json();
+      setEmployees(Array.isArray(json) ? json : []);
     } catch (err) {
       console.error(err);
       setEmployees([]);
@@ -70,7 +70,36 @@ export default function EmployeesPage() {
     }
   };
 
-  useEffect(() => { fetchData(); }, []);
+  const loadOthers = async () => {
+    const token = getToken();
+    if (!token) { window.location.href = '/login'; return; }
+    const headers = { Authorization: `Bearer ${token}` };
+    try {
+      const [dRes, desRes, bRes, pRes, sRes] = await Promise.all([
+        fetch('/api/organization/departments', { headers }).then((r) => r.json()),
+        fetch('/api/organization/designations', { headers }).then((r) => r.json()),
+        fetch('/api/organization/branches', { headers }).then((r) => r.json()),
+        fetch('/api/users/permissions-list', { headers }).then((r) => r.json()),
+        fetch('/api/supervisors', { headers }).then((r) => r.json()),
+      ]);
+      setDepartments(Array.isArray(dRes) ? dRes : []);
+      setDesignations(Array.isArray(desRes) ? desRes : []);
+      setBranches(Array.isArray(bRes) ? bRes : []);
+      setAllPermissions(Array.isArray(pRes) ? pRes : []);
+      setSupervisors(Array.isArray(sRes) ? sRes : []);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const refreshUsers = () => loadUsers(search, deptFilter);
+
+  useEffect(() => { loadOthers(); }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => { loadUsers(search, deptFilter); }, 300);
+    return () => clearTimeout(t);
+  }, [search, deptFilter]);
 
   const scrollToForm = () => {
     setTimeout(() => { if (formRef.current) formRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
@@ -78,7 +107,7 @@ export default function EmployeesPage() {
 
   const openCreate = () => {
     setEditingUser(null);
-    setFormData({ firstName: '', lastName: '', email: '', password: '', role: 'EMPLOYEE', departmentId: '', designationId: '', branchId: '', managerId: '' });
+    setFormData({ ...EMPTY_FORM });
     setPermissions([...DEFAULT_PERMISSIONS]);
     setShowForm(true);
     setErrorMsg(''); setSuccessMsg('');
@@ -97,6 +126,8 @@ export default function EmployeesPage() {
       designationId: user.designationId || '',
       branchId: user.branchId || '',
       managerId: user.managerId || '',
+      employeeId: user.employeeId || '',
+      supervisorId: user.supervisorId || '',
     });
     setPermissions(Array.isArray(user.permissions) ? user.permissions : []);
     setShowForm(true);
@@ -119,7 +150,7 @@ export default function EmployeesPage() {
       if (res.ok) {
         setQuickName('');
         setQuickCreate(null);
-        await fetchData();
+        await loadOthers();
         setSuccessMsg(`${quickCreate} created!`);
       }
     } catch (err) {
@@ -149,6 +180,8 @@ export default function EmployeesPage() {
       designationId: formData.designationId || null,
       branchId: formData.branchId || null,
       managerId: formData.managerId || null,
+      employeeId: formData.employeeId.trim() || null,
+      supervisorId: formData.supervisorId || null,
     };
 
     if (!editingUser) {
@@ -168,7 +201,7 @@ export default function EmployeesPage() {
       if (res.ok) {
         setSuccessMsg(editingUser ? 'Employee updated!' : 'Employee created!');
         setShowForm(false);
-        fetchData();
+        refreshUsers();
       } else {
         let err: any = null;
         try { err = await res.json(); } catch (ex) { err = null; }
@@ -197,7 +230,7 @@ export default function EmployeesPage() {
     } catch (ex) {
       setErrorMsg('Could not reach the server');
     }
-    fetchData();
+    refreshUsers();
   };
 
   const getRoleBadge = (role: string) => {
@@ -215,6 +248,84 @@ export default function EmployeesPage() {
   const validKeys = allPermissions.map((p: any) => p.key);
   const permCount = (emp: any) =>
     Array.isArray(emp.permissions) ? emp.permissions.filter((k: string) => validKeys.includes(k)).length : 0;
+
+  // group by department name; "No Department" goes last
+  const groups = (() => {
+    const map = new Map<string, any[]>();
+    employees.forEach((e: any) => {
+      const key = e.department && e.department.name ? e.department.name : NO_DEPT;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(e);
+    });
+    const names = Array.from(map.keys()).sort((a, b) => {
+      if (a === NO_DEPT) return 1;
+      if (b === NO_DEPT) return -1;
+      return a.localeCompare(b);
+    });
+    return names.map((name) => ({ name, list: map.get(name) || [] }));
+  })();
+
+  const filtering = !!(search.trim() || deptFilter);
+
+  const renderRow = (emp: any) => {
+    const count = permCount(emp);
+    const pct = allPermissions.length > 0 ? Math.round((count / allPermissions.length) * 100) : 0;
+    return (
+      <tr key={emp.id} className="border-t border-slate-700">
+        <td className="px-4 py-4 text-sm text-slate-300">{emp.employeeId || '-'}</td>
+        <td className="px-4 py-4">{emp.firstName} {emp.lastName}</td>
+        <td className="px-4 py-4 text-slate-300 text-sm">{emp.email}</td>
+        <td className="px-4 py-4"><span className={`px-2 py-1 rounded text-xs font-semibold ${getRoleBadge(emp.role)}`}>{emp.role}</span></td>
+        <td className="px-4 py-4 text-sm">{emp.designation?.name || '-'}</td>
+        <td className="px-4 py-4 text-sm">{emp.supervisor ? emp.supervisor.name : '-'}</td>
+        <td className="px-4 py-4">
+          {emp.role === 'COMPANY_ADMIN' ? (
+            <span className="px-2 py-1 rounded text-xs font-semibold bg-orange-500/20 text-orange-400">Full</span>
+          ) : (
+            <div className="w-28">
+              <p className="text-xs text-slate-400 mb-1">{count}/{allPermissions.length}</p>
+              <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                <div className="h-full bg-blue-500" style={{ width: pct + '%' }} />
+              </div>
+            </div>
+          )}
+        </td>
+        <td className="px-4 py-4"><span className={`px-2 py-1 rounded text-xs font-semibold ${getStatusBadge(emp.status)}`}>{emp.status}</span></td>
+        <td className="px-4 py-4">
+          <div className="flex gap-2">
+            <button onClick={() => openEdit(emp)} className="px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs font-semibold">Edit</button>
+            <button onClick={() => deleteUser(emp.id)} className="px-2 py-1 bg-red-600 hover:bg-red-500 rounded text-xs font-semibold">Delete</button>
+          </div>
+        </td>
+      </tr>
+    );
+  };
+
+  const renderCard = (emp: any) => {
+    const count = permCount(emp);
+    return (
+      <div key={emp.id} className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+        <div className="flex justify-between items-start gap-3 mb-2">
+          <div className="min-w-0">
+            <p className="font-semibold break-words">{emp.firstName} {emp.lastName}</p>
+            <p className="text-xs text-slate-400 break-all">{emp.email}</p>
+            {emp.employeeId && <p className="text-xs text-slate-500 mt-1">ID: {emp.employeeId}</p>}
+          </div>
+          <span className={`px-2 py-1 rounded text-xs font-semibold whitespace-nowrap ${getStatusBadge(emp.status)}`}>{emp.status}</span>
+        </div>
+        <div className="flex flex-wrap gap-2 mb-3 text-xs">
+          <span className={`px-2 py-1 rounded font-semibold ${getRoleBadge(emp.role)}`}>{emp.role}</span>
+          {emp.designation?.name && <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">{emp.designation.name}</span>}
+          {emp.supervisor && <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">Supervisor: {emp.supervisor.name}</span>}
+          <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">{emp.role === 'COMPANY_ADMIN' ? 'Full access' : count + '/' + allPermissions.length + ' permissions'}</span>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={() => openEdit(emp)} className="flex-1 px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded text-sm font-semibold">Edit</button>
+          <button onClick={() => deleteUser(emp.id)} className="flex-1 px-3 py-2 bg-red-600 hover:bg-red-500 rounded text-sm font-semibold">Delete</button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="p-4 md:p-8">
@@ -273,6 +384,18 @@ export default function EmployeesPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
+            <div>
+              <label className="block text-sm font-medium mb-2">Employee ID (optional)</label>
+              <input type="text" maxLength={40} placeholder="e.g. EMP-001" value={formData.employeeId} onChange={(e) => setFormData({ ...formData, employeeId: e.target.value })} className={INPUT} />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-2">Select Supervisor</label>
+              <select value={formData.supervisorId} onChange={(e) => setFormData({ ...formData, supervisorId: e.target.value })} className={INPUT}>
+                <option value="">-- Select Supervisor --</option>
+                {supervisors.map((s: any) => <option key={s.id} value={s.id}>{s.name} ({s.email})</option>)}
+              </select>
+              {supervisors.length === 0 && <p className="text-xs text-slate-500 mt-1">No supervisors yet. Add them from the Leave Policy page.</p>}
+            </div>
             <div>
               <label className="block text-sm font-medium mb-2">Role *</label>
               <select value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value })} className={INPUT}>
@@ -344,85 +467,61 @@ export default function EmployeesPage() {
         </div>
       )}
 
-      {loading ? <p className="text-slate-400">Loading...</p> : employees.length === 0 ? <p className="text-slate-400">No employees found.</p> : (
-        <>
-        <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
-          <table className="w-full text-left">
-            <thead className="bg-slate-700">
-              <tr>
-                <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Email</th>
-                <th className="px-4 py-3">Role</th>
-                <th className="px-4 py-3">Department</th>
-                <th className="px-4 py-3">Designation</th>
-                <th className="px-4 py-3">Permissions</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {employees.map((emp) => {
-                const count = permCount(emp);
-                const pct = allPermissions.length > 0 ? Math.round((count / allPermissions.length) * 100) : 0;
-                return (
-                  <tr key={emp.id} className="border-t border-slate-700">
-                    <td className="px-4 py-4">{emp.firstName} {emp.lastName}</td>
-                    <td className="px-4 py-4 text-slate-300 text-sm">{emp.email}</td>
-                    <td className="px-4 py-4"><span className={`px-2 py-1 rounded text-xs font-semibold ${getRoleBadge(emp.role)}`}>{emp.role}</span></td>
-                    <td className="px-4 py-4 text-sm">{emp.department?.name || '-'}</td>
-                    <td className="px-4 py-4 text-sm">{emp.designation?.name || '-'}</td>
-                    <td className="px-4 py-4">
-                      {emp.role === 'COMPANY_ADMIN' ? (
-                        <span className="px-2 py-1 rounded text-xs font-semibold bg-orange-500/20 text-orange-400">Full</span>
-                      ) : (
-                        <div className="w-28">
-                          <p className="text-xs text-slate-400 mb-1">{count}/{allPermissions.length}</p>
-                          <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden">
-                            <div className="h-full bg-blue-500" style={{ width: pct + '%' }} />
-                          </div>
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-4"><span className={`px-2 py-1 rounded text-xs font-semibold ${getStatusBadge(emp.status)}`}>{emp.status}</span></td>
-                    <td className="px-4 py-4">
-                      <div className="flex gap-2">
-                        <button onClick={() => openEdit(emp)} className="px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs font-semibold">Edit</button>
-                        <button onClick={() => deleteUser(emp.id)} className="px-2 py-1 bg-red-600 hover:bg-red-500 rounded text-xs font-semibold">Delete</button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <div className="md:hidden space-y-3">
-          {employees.map((emp) => {
-            const count = permCount(emp);
-            return (
-              <div key={emp.id} className="bg-slate-800 border border-slate-700 rounded-xl p-4">
-                <div className="flex justify-between items-start gap-3 mb-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold break-words">{emp.firstName} {emp.lastName}</p>
-                    <p className="text-xs text-slate-400 break-all">{emp.email}</p>
-                  </div>
-                  <span className={`px-2 py-1 rounded text-xs font-semibold whitespace-nowrap ${getStatusBadge(emp.status)}`}>{emp.status}</span>
-                </div>
-                <div className="flex flex-wrap gap-2 mb-3 text-xs">
-                  <span className={`px-2 py-1 rounded font-semibold ${getRoleBadge(emp.role)}`}>{emp.role}</span>
-                  {emp.department?.name && <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">{emp.department.name}</span>}
-                  {emp.designation?.name && <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">{emp.designation.name}</span>}
-                  <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">{emp.role === 'COMPANY_ADMIN' ? 'Full access' : count + '/' + allPermissions.length + ' permissions'}</span>
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={() => openEdit(emp)} className="flex-1 px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded text-sm font-semibold">Edit</button>
-                  <button onClick={() => deleteUser(emp.id)} className="flex-1 px-3 py-2 bg-red-600 hover:bg-red-500 rounded text-sm font-semibold">Delete</button>
-                </div>
+      <div className="flex flex-wrap gap-3 items-center mb-6">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by name, email or Employee ID..."
+          className={INPUT + ' md:w-80'}
+        />
+        <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className={INPUT + ' md:w-56'}>
+          <option value="">All Departments</option>
+          {departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          <option value="none">{NO_DEPT}</option>
+        </select>
+        {filtering && (
+          <button onClick={() => { setSearch(''); setDeptFilter(''); }} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-semibold">Clear</button>
+        )}
+        <span className="text-sm text-slate-400">{employees.length} employee(s)</span>
+      </div>
+
+      {loading ? <p className="text-slate-400">Loading...</p> : employees.length === 0 ? (
+        <p className="text-slate-400">{filtering ? 'No employees match your search.' : 'No employees found.'}</p>
+      ) : (
+        <div className="space-y-8">
+          {groups.map((g) => (
+            <div key={g.name}>
+              <div className="flex items-center gap-3 mb-3">
+                <h3 className="text-lg font-semibold text-white">{g.name}</h3>
+                <span className="px-2 py-0.5 rounded-full bg-slate-700 text-slate-300 text-xs font-semibold">{g.list.length}</span>
               </div>
-            );
-          })}
+              <div className="hidden md:block bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-700">
+                    <tr>
+                      <th className="px-4 py-3">Emp ID</th>
+                      <th className="px-4 py-3">Name</th>
+                      <th className="px-4 py-3">Email</th>
+                      <th className="px-4 py-3">Role</th>
+                      <th className="px-4 py-3">Designation</th>
+                      <th className="px-4 py-3">Supervisor</th>
+                      <th className="px-4 py-3">Permissions</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {g.list.map((emp: any) => renderRow(emp))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="md:hidden space-y-3">
+                {g.list.map((emp: any) => renderCard(emp))}
+              </div>
+            </div>
+          ))}
         </div>
-      </>
       )}
     </div>
   );

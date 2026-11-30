@@ -339,12 +339,24 @@ export class PayrollService {
     return saved;
   }
 
-  async list(tenantId: string, month?: string) {
+  async list(tenantId: string, month?: string, search?: string, status?: string) {
     const where: any = { tenantId };
     if (month) {
       if (!isValidMonth(month)) throw new BadRequestException('Month must be in YYYY-MM format');
       where.month = month;
     }
+    const tokens = String(search || '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
+    if (tokens.length > 0) {
+      where.AND = tokens.map((t: string) => ({
+        OR: [
+          { userName: { contains: t, mode: 'insensitive' } },
+          { userEmail: { contains: t, mode: 'insensitive' } },
+        ],
+      }));
+    }
+    const st = String(status || '').trim().toUpperCase();
+    if (st === 'SENT') where.emailSentAt = { not: null };
+    else if (st === 'NOT_SENT') where.emailSentAt = null;
     return this.prisma.payslip.findMany({ where, orderBy: [{ month: 'desc' }, { userName: 'asc' }] });
   }
 

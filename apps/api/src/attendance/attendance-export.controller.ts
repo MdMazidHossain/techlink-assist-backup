@@ -67,7 +67,7 @@ export class AttendanceExportController {
 
     const labels: Record<string, string> = {
       PRESENT: 'Present', LATE: 'Late', ON_LEAVE: 'On Leave', UNPAID_LEAVE: 'Unpaid Leave',
-      ABSENT: 'Absent', HOLIDAY: 'Holiday', WEEKLY_OFF: 'Weekly Off', PENDING: 'Pending',
+      ABSENT: 'Absent', HOLIDAY: 'Holiday', WEEKLY_OFF: 'Weekly Off', PENDING: 'Pending', EXEMPT: 'Exempt',
     };
     const p2 = (n: number) => String(n).padStart(2, '0');
     const clock = (v: any) => {

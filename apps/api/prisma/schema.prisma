@@ -241,6 +241,7 @@ model User {
   payslips        Payslip[]
 
   canViewLeaveBalance Boolean @default(false)
+  exemptFromAttendance Boolean @default(false)
 
   employeeId   String?
   supervisorId String?

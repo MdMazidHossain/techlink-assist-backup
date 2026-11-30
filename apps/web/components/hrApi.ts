@@ -71,6 +71,7 @@ export const STATUS_STYLES: Record<string, string> = {
   HOLIDAY: 'bg-slate-500/20 text-slate-300',
   WEEKLY_OFF: 'bg-slate-500/20 text-slate-300',
   PENDING: 'bg-slate-600/20 text-slate-400',
+  EXEMPT: 'bg-green-500/20 text-green-400',
 };
 
 export const STATUS_LABELS: Record<string, string> = {
@@ -82,6 +83,7 @@ export const STATUS_LABELS: Record<string, string> = {
   HOLIDAY: 'Holiday',
   WEEKLY_OFF: 'Weekly Off',
   PENDING: '-',
+  EXEMPT: 'Exempt',
 };
 
 export async function openPayslip(id: string, download: boolean, filename?: string): Promise<void> {

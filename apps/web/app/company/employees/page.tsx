@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import PermissionsEditor from '../../../components/PermissionsEditor';
+import ImportEmployeesModal from '../../../components/ImportEmployeesModal';
 
 const ROLES = [
   { value: 'EMPLOYEE', label: 'Employee' },
@@ -20,6 +21,7 @@ const EMPTY_FORM = {
   firstName: '', lastName: '', email: '', password: '', role: 'EMPLOYEE',
   departmentId: '', designationId: '', branchId: '', managerId: '',
   employeeId: '', supervisorId: '',
+  exemptFromAttendance: false,
 };
 
 function errText(body: any, fallback: string) {
@@ -48,6 +50,8 @@ export default function EmployeesPage() {
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const formRef = useRef<HTMLFormElement>(null);
+  const [showImport, setShowImport] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const getToken = () => localStorage.getItem('token');
 
@@ -97,6 +101,13 @@ export default function EmployeesPage() {
   useEffect(() => { loadOthers(); }, []);
 
   useEffect(() => {
+    fetch('/api/users/me/permissions', { headers: { Authorization: `Bearer ${getToken()}` } })
+      .then((r) => r.json())
+      .then((me) => setIsAdmin(me?.role === 'COMPANY_ADMIN' || me?.role === 'SUPER_ADMIN'))
+      .catch(() => setIsAdmin(false));
+  }, []);
+
+  useEffect(() => {
     const t = setTimeout(() => { loadUsers(search, deptFilter); }, 300);
     return () => clearTimeout(t);
   }, [search, deptFilter]);
@@ -128,6 +139,7 @@ export default function EmployeesPage() {
       managerId: user.managerId || '',
       employeeId: user.employeeId || '',
       supervisorId: user.supervisorId || '',
+      exemptFromAttendance: !!user.exemptFromAttendance,
     });
     setPermissions(Array.isArray(user.permissions) ? user.permissions : []);
     setShowForm(true);
@@ -182,6 +194,7 @@ export default function EmployeesPage() {
       managerId: formData.managerId || null,
       employeeId: formData.employeeId.trim() || null,
       supervisorId: formData.supervisorId || null,
+      exemptFromAttendance: formData.exemptFromAttendance,
     };
 
     if (!editingUser) {
@@ -273,7 +286,10 @@ export default function EmployeesPage() {
     return (
       <tr key={emp.id} className="border-t border-slate-700">
         <td className="px-4 py-4 text-sm text-slate-300">{emp.employeeId || '-'}</td>
-        <td className="px-4 py-4">{emp.firstName} {emp.lastName}</td>
+        <td className="px-4 py-4">
+          {emp.firstName} {emp.lastName}
+          {emp.exemptFromAttendance && <span className="ml-2 px-2 py-0.5 rounded text-[10px] font-semibold bg-green-500/20 text-green-400">Exempt</span>}
+        </td>
         <td className="px-4 py-4 text-slate-300 text-sm">{emp.email}</td>
         <td className="px-4 py-4"><span className={`px-2 py-1 rounded text-xs font-semibold ${getRoleBadge(emp.role)}`}>{emp.role}</span></td>
         <td className="px-4 py-4 text-sm">{emp.designation?.name || '-'}</td>
@@ -315,6 +331,7 @@ export default function EmployeesPage() {
         </div>
         <div className="flex flex-wrap gap-2 mb-3 text-xs">
           <span className={`px-2 py-1 rounded font-semibold ${getRoleBadge(emp.role)}`}>{emp.role}</span>
+          {emp.exemptFromAttendance && <span className="px-2 py-1 rounded font-semibold bg-green-500/20 text-green-400">Exempt</span>}
           {emp.designation?.name && <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">{emp.designation.name}</span>}
           {emp.supervisor && <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">Supervisor: {emp.supervisor.name}</span>}
           <span className="px-2 py-1 rounded bg-slate-700 text-slate-300">{emp.role === 'COMPANY_ADMIN' ? 'Full access' : count + '/' + allPermissions.length + ' permissions'}</span>
@@ -334,11 +351,23 @@ export default function EmployeesPage() {
           <h2 className="text-2xl md:text-3xl font-bold">Employees</h2>
           <p className="text-slate-400 text-sm mt-1">Manage team members and their access</p>
         </div>
-        <button onClick={openCreate} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold text-sm">+ Add Employee</button>
+        <div className="flex flex-wrap justify-end gap-2">
+          {isAdmin && (
+            <button onClick={() => setShowImport(true)} className="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg font-semibold text-sm">+ Import Employees</button>
+          )}
+          <button onClick={openCreate} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold text-sm">+ Add Employee</button>
+        </div>
       </div>
 
       {errorMsg && <div className="bg-red-500/20 border border-red-500 text-red-400 p-3 rounded-lg mb-4 text-sm">{errorMsg}</div>}
       {successMsg && <div className="bg-green-500/20 border border-green-500 text-green-400 p-3 rounded-lg mb-4 text-sm">{successMsg}</div>}
+
+      {showImport && (
+        <ImportEmployeesModal
+          onClose={() => setShowImport(false)}
+          onImported={() => { refreshUsers(); loadOthers(); }}
+        />
+      )}
 
       {showForm && (
         <form ref={formRef} onSubmit={handleSubmit} className="bg-slate-800 border border-slate-700 rounded-xl p-4 md:p-6 mb-6">
@@ -430,6 +459,21 @@ export default function EmployeesPage() {
               </select>
             </div>
           </div>
+
+          {isAdmin && (
+            <label className="flex items-start gap-3 bg-slate-900 text-white border border-slate-700 rounded-xl p-4 mb-5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={formData.exemptFromAttendance}
+                onChange={(e) => setFormData({ ...formData, exemptFromAttendance: e.target.checked })}
+                className="mt-1 h-4 w-4 accent-green-600"
+              />
+              <span>
+                <span className="block text-sm font-semibold">Exempt from Check-In/Check-Out</span>
+                <span className="block text-xs text-slate-400 mt-1">Full salary with no attendance deduction. Attendance reports show &quot;Exempt&quot;.</span>
+              </span>
+            </label>
+          )}
 
           {formData.role === 'COMPANY_ADMIN' ? (
             <div className="bg-slate-900 border border-slate-700 rounded-xl p-4 mb-5 flex items-start gap-3">

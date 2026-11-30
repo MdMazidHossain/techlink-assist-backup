@@ -232,6 +232,7 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
             <option value="UNPAID_LEAVE">Unpaid Leave</option>
             <option value="WEEKLY_OFF">Weekly Off</option>
             <option value="HOLIDAY">Holiday</option>
+            <option value="EXEMPT">Exempt</option>
           </select>
         )}
       </div>
@@ -338,7 +339,7 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
                 )}
                 {monthly.users.map((u: any) => (
                   <tr key={u.userId} className="border-t border-slate-700">
-                    <td className="px-4 py-3 text-sm">{u.name}<p className="text-xs text-slate-500">{(u.shiftName ? u.shiftName + ' | ' : '') + (u.designation || u.email)}</p></td>
+                    <td className="px-4 py-3 text-sm">{u.name}{u.exemptFromAttendance && <span className="ml-2 px-2 py-0.5 rounded text-[10px] font-semibold bg-green-500/20 text-green-400">Exempt</span>}<p className="text-xs text-slate-500">{(u.shiftName ? u.shiftName + ' | ' : '') + (u.designation || u.email)}</p></td>
                     <td className="px-4 py-3 text-sm">{u.totalWorkingDays}</td>
                     <td className="px-4 py-3 text-sm text-green-400">{u.summary.present}</td>
                     <td className="px-4 py-3 text-sm text-yellow-400">{u.summary.late}</td>

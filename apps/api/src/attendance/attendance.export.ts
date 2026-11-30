@@ -20,6 +20,7 @@ const STATUS_LABELS: Record<string, string> = {
   HOLIDAY: 'Holiday',
   WEEKLY_OFF: 'Weekly Off',
   PENDING: 'Pending',
+  EXEMPT: 'Exempt',
 };
 
 function pad2(n: number): string {
@@ -77,7 +78,7 @@ export function buildMonthlyTable(data: any): ReportTable {
     headers: ['Employee', 'Department', 'Designation', 'Shift', 'Work Days', 'Present', 'Late', 'On Leave', 'Unpaid', 'Absent', 'Weekly Off'],
     widths: [140, 100, 100, 80, 50, 45, 40, 45, 40, 40, 50],
     rows: (data.users || []).map((u: any) => [
-      u.name,
+      u.name + (u.exemptFromAttendance ? ' (Exempt)' : ''),
       u.department || '',
       u.designation || '',
       u.shiftName || '',

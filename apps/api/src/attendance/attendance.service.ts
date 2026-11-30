@@ -8,7 +8,7 @@ import {
 } from './attendance.utils';
 
 export type DayStatus =
-  | 'PRESENT' | 'LATE' | 'ON_LEAVE' | 'UNPAID_LEAVE' | 'ABSENT' | 'HOLIDAY' | 'WEEKLY_OFF' | 'PENDING';
+  | 'PRESENT' | 'LATE' | 'ON_LEAVE' | 'UNPAID_LEAVE' | 'ABSENT' | 'HOLIDAY' | 'WEEKLY_OFF' | 'PENDING' | 'EXEMPT';
 
 export interface EffectiveSchedule {
   workStartTime: string;
@@ -650,7 +650,9 @@ export class AttendanceService {
 
     let isLate = false;
     let lateMinutes = 0;
-    if (!isOff && !holiday && sinceStart > sched.gracePeriodMinutes) {
+    // employees exempt from Check-In/Check-Out are never marked late
+    const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { exemptFromAttendance: true } });
+    if (!me?.exemptFromAttendance && !isOff && !holiday && sinceStart > sched.gracePeriodMinutes) {
       isLate = true;
       lateMinutes = sinceStart;
     }
@@ -712,6 +714,7 @@ export class AttendanceService {
         firstName: true,
         lastName: true,
         email: true,
+        exemptFromAttendance: true,
         designation: { select: { name: true } },
         department: { select: { name: true } },
       },
@@ -779,7 +782,7 @@ export class AttendanceService {
       const attMap = attByUser.get(u.id) || new Map<string, any>();
       const editMap = editByUser.get(u.id) || new Map<string, any>();
       const userLeaves = leaveByUser.get(u.id) || [];
-      const summary = { present: 0, late: 0, onLeave: 0, unpaidLeave: 0, absent: 0, holidays: 0, weeklyOff: 0 };
+      const summary = { present: 0, late: 0, onLeave: 0, unpaidLeave: 0, absent: 0, holidays: 0, weeklyOff: 0, exempt: 0 };
       const userWorkingDays = days.filter((d) => !off.includes(weekdayOf(d)) && !holidayMap.has(d)).length;
 
       const dayRows = days.map((d) => {
@@ -787,7 +790,17 @@ export class AttendanceService {
         const att = attMap.get(d);
         const ed = editMap.get(d);
 
-        if (ed) {
+        // Exempt employees: weekly off, holiday and approved leave stay as they are,
+        // every other day up to today is "Exempt" (never present, late or absent)
+        const onApprovedLeave = userLeaves.some((x: any) => x.s <= d && x.e >= d);
+        const editedLeave = !!ed && (ed.status === 'ON_LEAVE' || ed.status === 'UNPAID_LEAVE');
+        const isRestDay = !ed && (off.includes(weekdayOf(d)) || holidayMap.has(d));
+        const isLeaveDay = editedLeave || (!ed && !att && onApprovedLeave);
+
+        if (u.exemptFromAttendance && d <= today && !isRestDay && !isLeaveDay) {
+          status = 'EXEMPT';
+          summary.exempt++;
+        } else if (ed) {
           if (ed.status === 'ABSENT') {
             status = 'ABSENT';
             summary.absent++;
@@ -838,7 +851,7 @@ export class AttendanceService {
           status,
           clockIn: ed && ed.clockIn ? ed.clockIn : (att ? att.clockIn : null),
           clockOut: ed && ed.clockOut ? ed.clockOut : (att ? att.clockOut : null),
-          lateMinutes: att ? att.lateMinutes : 0,
+          lateMinutes: att && status !== 'EXEMPT' ? att.lateMinutes : 0,
           workedMinutes: ed && ed.clockIn && ed.clockOut ? Math.max(0, Math.round((new Date(ed.clockOut).getTime() - new Date(ed.clockIn).getTime()) / 60000)) : (att ? att.workedMinutes : 0),
           edited: !!ed,
           note: ed ? ed.note : null,
@@ -859,6 +872,7 @@ export class AttendanceService {
         department: u.department ? u.department.name : null,
         shiftName: sched.shiftName,
         totalWorkingDays: userWorkingDays,
+        exemptFromAttendance: u.exemptFromAttendance,
         summary,
         days: dayRows,
       };
@@ -942,6 +956,7 @@ export class AttendanceService {
         department: u.department,
         shiftName: u.shiftName,
         totalWorkingDays: u.totalWorkingDays,
+        exemptFromAttendance: u.exemptFromAttendance,
         summary: u.summary,
       })),
     };

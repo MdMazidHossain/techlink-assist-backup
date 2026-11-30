@@ -94,7 +94,7 @@ export class PayrollService {
 
     const salaryUsers = await this.prisma.user.findMany({
       where: { id: { in: ids } },
-      select: { id: true, baseSalary: true, allowances: true, overtimeRate: true },
+      select: { id: true, baseSalary: true, allowances: true, overtimeRate: true, exemptFromAttendance: true },
     });
     const salaryMap = new Map<string, any>();
     salaryUsers.forEach((s) => salaryMap.set(s.id, s));
@@ -153,6 +153,13 @@ export class PayrollService {
         if (adj.absenceDeduction !== null && adj.absenceDeduction !== undefined) absentDeduction = round2(Number(adj.absenceDeduction));
         if (adj.lateDeduction !== null && adj.lateDeduction !== undefined) lateDeduction = round2(Number(adj.lateDeduction));
         if (adj.halfDayDeduction !== null && adj.halfDayDeduction !== undefined) halfDayDeduction = round2(Number(adj.halfDayDeduction));
+      }
+      // Exempt from Check-In/Check-Out: full salary, no attendance deduction at all
+      const exempt = !!(sal && sal.exemptFromAttendance);
+      if (exempt) {
+        absentDeduction = 0;
+        lateDeduction = 0;
+        halfDayDeduction = 0;
       }
       const prevSlip = existingMap.get(u.userId);
       const otherDeduction = Number(prevSlip && prevSlip.otherDeduction ? prevSlip.otherDeduction : 0);

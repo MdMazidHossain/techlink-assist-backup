@@ -15,6 +15,7 @@ const CELL_STYLES: Record<string, string> = {
   HOLIDAY: 'bg-slate-700/50 border-slate-600',
   WEEKLY_OFF: 'bg-slate-700/30 border-slate-700',
   PENDING: 'bg-slate-900 border-slate-700',
+  EXEMPT: 'bg-green-500/15 border-green-600/50',
 };
 
 export default function EmployeeAttendancePage() {

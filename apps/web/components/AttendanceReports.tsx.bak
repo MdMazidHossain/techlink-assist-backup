@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import SearchBar from './SearchBar';
 import { api, todayString, currentMonthString, formatTime, formatMinutes, STATUS_STYLES, STATUS_LABELS, downloadBlob } from './hrApi';
 
 const EDIT_STATUSES = [
@@ -29,6 +30,8 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
   const [editError, setEditError] = useState('');
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
 
   // ----- "View Details": one employee, whole month -----
   const [detailUser, setDetailUser] = useState<any>(null);
@@ -119,10 +122,10 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
       setError('');
       try {
         if (tab === 'daily') {
-          const d = await api('/attendance/report/daily?date=' + date);
+          const d = await api('/attendance/report/daily?date=' + date + '&search=' + encodeURIComponent(search) + '&status=' + statusFilter);
           if (!cancelled) setDaily(d);
         } else {
-          const m = await api('/attendance/report/monthly?month=' + month);
+          const m = await api('/attendance/report/monthly?month=' + month + '&search=' + encodeURIComponent(search));
           if (!cancelled) setMonthly(m);
         }
       } catch (e: any) {
@@ -133,7 +136,7 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
     };
     load();
     return () => { cancelled = true; };
-  }, [tab, date, month, reload]);
+  }, [tab, date, month, reload, search, statusFilter]);
 
   const openEdit = (r: any) => {
     setEditError('');
@@ -217,6 +220,22 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-2 items-center mb-4">
+        <SearchBar onSearch={setSearch} placeholder="Search by name or email..." />
+        {tab === 'daily' && (
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white">
+            <option value="">All Status</option>
+            <option value="PRESENT">Present</option>
+            <option value="LATE">Late</option>
+            <option value="ABSENT">Absent</option>
+            <option value="ON_LEAVE">On Leave</option>
+            <option value="UNPAID_LEAVE">Unpaid Leave</option>
+            <option value="WEEKLY_OFF">Weekly Off</option>
+            <option value="HOLIDAY">Holiday</option>
+          </select>
+        )}
+      </div>
+
       {error && <div className="bg-red-500/20 border border-red-500 text-red-400 p-3 rounded-lg mb-4 text-sm">{error}</div>}
       {loading && <p className="text-slate-400 mb-3">Loading...</p>}
 
@@ -258,7 +277,7 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
               </thead>
               <tbody>
                 {daily.rows.length === 0 && (
-                  <tr><td colSpan={canEdit ? 9 : 8} className="px-4 py-6 text-slate-400 text-center">No employees found.</td></tr>
+                  <tr><td colSpan={canEdit ? 9 : 8} className="px-4 py-6 text-slate-400 text-center">{(search || statusFilter) ? 'No results found' : 'No employees found.'}</td></tr>
                 )}
                 {daily.rows.map((r: any) => (
                   <tr key={r.userId} className="border-t border-slate-700">
@@ -315,7 +334,7 @@ export default function AttendanceReports({ canEdit = false }: { canEdit?: boole
               </thead>
               <tbody>
                 {monthly.users.length === 0 && (
-                  <tr><td colSpan={8} className="px-4 py-6 text-slate-400 text-center">No employees found.</td></tr>
+                  <tr><td colSpan={8} className="px-4 py-6 text-slate-400 text-center">{search ? 'No results found' : 'No employees found.'}</td></tr>
                 )}
                 {monthly.users.map((u: any) => (
                   <tr key={u.userId} className="border-t border-slate-700">
