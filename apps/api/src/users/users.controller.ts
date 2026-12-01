@@ -9,7 +9,10 @@ import { UsersService } from './users.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TenantGuard } from '../auth/tenant.guard';
 import { PrismaService } from '../prisma/prisma.service';
+import { ModulesService } from '../modules/modules.service';
+import { ALL_MODULES } from '../modules/modules.constants';
 import { ALL_PERMISSIONS, DEFAULT_BASE_PERMISSIONS } from '../auth/permissions.constants';
+import { permissionAllowed } from '../auth/permission-modules';
 import * as bcrypt from 'bcrypt';
 
 type AuthReq = Request & { user: any };
@@ -42,6 +45,7 @@ const USER_SELECT = {
 export class UsersController {
   constructor(
     private readonly usersService: UsersService,
+    private readonly modulesService: ModulesService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -133,9 +137,18 @@ export class UsersController {
     return { supervisor: me && me.supervisor ? me.supervisor : null, hasSupervisors: total > 0 };
   }
 
+  // The features (modules) of the logged-in user's company. The sidebar uses this list.
+  @Get('me/features')
+  async getMyFeatures(@Req() req: AuthReq) {
+    if (req.user.role === 'SUPER_ADMIN') return { planType: 'CUSTOM', features: ALL_MODULES };
+    const info = await this.modulesService.forTenant(req.user.tenantId);
+    return { planType: info.planType, features: info.modules };
+  }
   @Get('permissions-list')
-  getPermissionsList() {
-    return ALL_PERMISSIONS;
+  async getPermissionsList(@Req() req: AuthReq) {
+    const info = req.user.role === 'SUPER_ADMIN' ? null : await this.modulesService.forTenant(req.user.tenantId);
+    const hasIsp = !info || info.modules.some((m) => m.indexOf('ISP_') === 0);
+    return ALL_PERMISSIONS.filter((p) => !info || permissionAllowed(p.category, info.modules));
   }
 
   @Get('me/permissions')

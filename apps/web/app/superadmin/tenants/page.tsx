@@ -1,8 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../../lib/api';
+import { startImpersonation } from '../../../lib/impersonate';
 import ModulePicker from '../../../components/ModulePicker';
 import { presetModules, resolveModules } from '../../../lib/modules';
+import { planModules, planTypeFor } from '../../../lib/planModules';
 
 const EMPTY_CREATE = {
   name: '', subdomain: '', adminEmail: '', adminPassword: '',
@@ -97,6 +99,33 @@ export default function CompaniesPage() {
     } finally {
       setCreating(false);
     }
+  };
+
+  // ---------- Login as Admin (support) ----------
+  const loginAsAdmin = async (tenant: any) => {
+    setErrorMsg('');
+    setSuccessMsg('');
+    if (!confirm('Log in as the Company Admin of "' + tenant.name + '"?\n\nThis action is recorded in the Audit Log.')) return;
+    try {
+      await startImpersonation(tenant.id);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to log in as admin');
+    }
+  };
+
+  // ---------- Plan -> modules (Super Admin can still change the ticks afterwards) ----------
+  const pickPlanCreate = (planId: string) => {
+    const plan = plans.find((p) => p.id === planId);
+    const mods = planModules(plan);
+    if (mods) setFormData({ ...formData, subscriptionPlanId: planId, planType: planTypeFor(mods), enabledModules: mods });
+    else setFormData({ ...formData, subscriptionPlanId: planId });
+  };
+
+  const pickPlanEdit = (planId: string) => {
+    const plan = plans.find((p) => p.id === planId);
+    const mods = planModules(plan);
+    if (mods) setEditForm({ ...editForm, subscriptionPlanId: planId, planType: planTypeFor(mods), enabledModules: mods });
+    else setEditForm({ ...editForm, subscriptionPlanId: planId });
   };
 
   // ---------- Suspend / Activate ----------
@@ -231,7 +260,7 @@ export default function CompaniesPage() {
             <input type="text" placeholder="Admin Last Name" value={formData.adminLastName} onChange={(e) => setFormData({ ...formData, adminLastName: e.target.value })} required className={INPUT} />
             <input type="email" placeholder="Admin Email" value={formData.adminEmail} onChange={(e) => setFormData({ ...formData, adminEmail: e.target.value })} required className={INPUT} />
             <input type="password" placeholder="Admin Password (min 8 chars)" value={formData.adminPassword} onChange={(e) => setFormData({ ...formData, adminPassword: e.target.value })} required minLength={8} className={INPUT} />
-            <select value={formData.subscriptionPlanId} onChange={(e) => setFormData({ ...formData, subscriptionPlanId: e.target.value })} className={INPUT + ' md:col-span-2'}>
+            <select value={formData.subscriptionPlanId} onChange={(e) => pickPlanCreate(e.target.value)} className={INPUT + ' md:col-span-2'}>
               <option value="">-- Select Subscription Plan --</option>
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>{p.name} - {'\u09F3'}{p.price}/{String(p.billingCycle).toLowerCase()}</option>
@@ -281,6 +310,7 @@ export default function CompaniesPage() {
                   <td className="px-6 py-4">
                     <div className="flex flex-wrap gap-2">
                       <button onClick={() => openDetails(t)} className="px-3 py-1 rounded text-xs font-semibold bg-slate-600 hover:bg-slate-500">Details</button>
+                      <button onClick={() => loginAsAdmin(t)} disabled={!!t.isSuspended || t.status === 'SUSPENDED'} className="px-3 py-1 rounded text-xs font-semibold bg-yellow-600 hover:bg-yellow-500 disabled:opacity-40">Login as Admin</button>
                       <button onClick={() => openEdit(t)} className="px-3 py-1 rounded text-xs font-semibold bg-blue-600 hover:bg-blue-500">Edit</button>
                       <button onClick={() => toggleStatus(t)} className={`px-3 py-1 rounded text-xs font-semibold ${t.status === 'ACTIVE' ? 'bg-orange-600 hover:bg-orange-500' : 'bg-green-600 hover:bg-green-500'}`}>
                         {t.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
@@ -315,7 +345,7 @@ export default function CompaniesPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium mb-2">Plan</label>
-                    <select value={editForm.subscriptionPlanId} onChange={(e) => setEditForm({ ...editForm, subscriptionPlanId: e.target.value })} className={INPUT}>
+                    <select value={editForm.subscriptionPlanId} onChange={(e) => pickPlanEdit(e.target.value)} className={INPUT}>
                       <option value="">No plan</option>
                       {plans.map((p) => (
                         <option key={p.id} value={p.id}>{p.name}</option>

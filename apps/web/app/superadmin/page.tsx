@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import SubscriptionAlerts from '../../components/SubscriptionAlerts';
 
 export default function SuperAdminDashboard() {
   const [stats, setStats] = useState<any>(null);
@@ -48,6 +49,8 @@ export default function SuperAdminDashboard() {
           <p className="text-2xl md:text-4xl font-bold mt-2">{stats?.totalUsers || 0}</p>
         </div>
       </div>
+
+      <SubscriptionAlerts />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <div className="bg-slate-800 border border-slate-700 rounded-xl p-6">

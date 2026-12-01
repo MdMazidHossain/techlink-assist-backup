@@ -17,6 +17,26 @@ const DEFAULT_PERMISSIONS = [
 const INPUT = 'w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg';
 const NO_DEPT = 'No Department';
 
+// ISP job profiles: choosing one narrows the permission list to that kind of work
+const PROFILES: { value: string; label: string; keys: string[] | null }[] = [
+  { value: 'ALL', label: 'All permissions (no filter)', keys: null },
+  {
+    value: 'NOC_ENGINEER',
+    label: 'NOC Engineer (Monitoring)',
+    keys: ['mikrotik_view', 'olt_view', 'noc_dashboard_view', 'view_devices', 'use_troubleshooting'],
+  },
+  {
+    value: 'FIELD_TECHNICIAN',
+    label: 'Field Technician (Field Work)',
+    keys: ['technician_dashboard_view', 'customer_view', 'create_ticket', 'view_own_tickets', 'view_all_tickets', 'view_own_assets', 'view_inventory', 'use_troubleshooting'],
+  },
+  {
+    value: 'BILL_MANAGER',
+    label: 'Bill Manager (Billing)',
+    keys: ['billing_view', 'billing_manage', 'customer_view', 'view_reports', 'export_reports'],
+  },
+];
+
 const EMPTY_FORM = {
   firstName: '', lastName: '', email: '', password: '', role: 'EMPLOYEE',
   departmentId: '', designationId: '', branchId: '', managerId: '',
@@ -52,6 +72,7 @@ export default function EmployeesPage() {
   const formRef = useRef<HTMLFormElement>(null);
   const [showImport, setShowImport] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [profile, setProfile] = useState('ALL');
 
   const getToken = () => localStorage.getItem('token');
 
@@ -119,7 +140,8 @@ export default function EmployeesPage() {
   const openCreate = () => {
     setEditingUser(null);
     setFormData({ ...EMPTY_FORM });
-    setPermissions([...DEFAULT_PERMISSIONS]);
+    setPermissions(allPermissions.length > 0 ? DEFAULT_PERMISSIONS.filter((k) => allPermissions.some((p: any) => p.key === k)) : [...DEFAULT_PERMISSIONS]);
+    setProfile('ALL');
     setShowForm(true);
     setErrorMsg(''); setSuccessMsg('');
     scrollToForm();
@@ -142,6 +164,7 @@ export default function EmployeesPage() {
       exemptFromAttendance: !!user.exemptFromAttendance,
     });
     setPermissions(Array.isArray(user.permissions) ? user.permissions : []);
+    setProfile('ALL');
     setShowForm(true);
     setErrorMsg(''); setSuccessMsg('');
     scrollToForm();
@@ -279,6 +302,17 @@ export default function EmployeesPage() {
   })();
 
   const filtering = !!(search.trim() || deptFilter);
+
+  // ISP companies get extra permission categories (names start with "ISP")
+  const isIsp = allPermissions.some((p: any) => String(p.category).indexOf('ISP') === 0);
+  const profileDef = PROFILES.find((x) => x.value === profile);
+  const profileKeys: string[] | null = profileDef && profileDef.keys ? profileDef.keys : null;
+  const shownPermissions = profileKeys ? allPermissions.filter((p: any) => profileKeys.indexOf(p.key) !== -1) : allPermissions;
+  const applyProfile = (v: string) => {
+    setProfile(v);
+    const d = PROFILES.find((x) => x.value === v);
+    if (d && d.keys) setPermissions(d.keys.filter((k) => validKeys.indexOf(k) !== -1));
+  };
 
   const renderRow = (emp: any) => {
     const count = permCount(emp);
@@ -485,7 +519,17 @@ export default function EmployeesPage() {
             </div>
           ) : allPermissions.length > 0 ? (
             <div className="mb-5">
-              <PermissionsEditor allPermissions={allPermissions} value={permissions} onChange={setPermissions} defaults={DEFAULT_PERMISSIONS} />
+              <>
+                {isIsp && (
+                  <div className="mb-4">
+                    <label className="block text-sm font-medium mb-2">ISP Job Profile (filters the permission list)</label>
+                    <select value={profile} onChange={(e) => applyProfile(e.target.value)} className={INPUT}>
+                      {PROFILES.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+                    </select>
+                  </div>
+                )}
+                <PermissionsEditor allPermissions={shownPermissions} value={permissions} onChange={setPermissions} defaults={profileKeys ? profileKeys : DEFAULT_PERMISSIONS} />
+              </>
             </div>
           ) : null}
 

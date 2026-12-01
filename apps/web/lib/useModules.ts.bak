@@ -20,8 +20,20 @@ const SEGMENT_MODULE: Record<string, string> = {
   'inventory-requests': 'INVENTORY',
 };
 
+const ISP_SEGMENT: Record<string, string> = {
+  subscribers: 'ISP_SUBSCRIBERS',
+  packages: 'ISP_SUBSCRIBERS',
+  routers: 'ISP_MIKROTIK',
+  monitoring: 'ISP_MONITORING',
+  topology: 'ISP_TOPOLOGY',
+  billing: 'ISP_BILLING',
+  portal: 'ISP_PORTAL',
+};
+
 export function moduleForPath(path: string): string | null {
-  const seg = String(path || '').split('/')[2] || '';
+  const parts = String(path || '').split('/');
+  const seg = parts[2] || '';
+  if (seg === 'isp') return ISP_SEGMENT[parts[3] || ''] || null;
   return SEGMENT_MODULE[seg] || null;
 }
 

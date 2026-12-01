@@ -1,4 +1,20 @@
-export const OFFICE_MODULES: string[] = ['HR', 'ATTENDANCE', 'PAYROLL', 'TICKETS', 'LIVE_CHAT', 'INVENTORY', 'ATS'];
+export const HR_MODULES: string[] = ['HR', 'EMPLOYEES', 'ATTENDANCE', 'PAYROLL', 'ATS', 'EMAIL'];
+
+export const IT_MODULES: string[] = [
+  'TICKETS',
+  'LIVE_CHAT',
+  'ASSETS',
+  'INVENTORY',
+  'DEVICES',
+  'TROUBLESHOOTING',
+  'SLA',
+  'MAINTENANCE',
+  'LICENSES',
+];
+
+export const CONTENT_MODULES: string[] = ['KB', 'REPORTS', 'AUDIT'];
+
+export const OFFICE_MODULES: string[] = [...HR_MODULES, ...IT_MODULES, ...CONTENT_MODULES];
 
 export const ISP_MODULES: string[] = [
   'ISP_SUBSCRIBERS',
@@ -11,14 +27,32 @@ export const ISP_MODULES: string[] = [
 
 export const ALL_MODULES: string[] = [...OFFICE_MODULES, ...ISP_MODULES];
 
+export const MODULE_GROUPS: { title: string; modules: string[] }[] = [
+  { title: 'HR & Admin', modules: HR_MODULES },
+  { title: 'IT & Support', modules: IT_MODULES },
+  { title: 'Content & Reports', modules: CONTENT_MODULES },
+  { title: 'ISP & Network', modules: ISP_MODULES },
+];
+
 export const MODULE_LABELS: Record<string, string> = {
-  HR: 'HR & Leave',
+  HR: 'Leave Approvals (HR & Leave)',
+  EMPLOYEES: 'Employees',
   ATTENDANCE: 'GPS Attendance',
   PAYROLL: 'Payroll',
+  ATS: 'Recruitment (ATS)',
+  EMAIL: 'Email Campaigns',
   TICKETS: 'Tickets',
   LIVE_CHAT: 'Live Chat',
+  ASSETS: 'Assets',
   INVENTORY: 'Inventory',
-  ATS: 'Recruitment (ATS)',
+  DEVICES: 'Devices',
+  TROUBLESHOOTING: 'Troubleshooting',
+  SLA: 'SLA',
+  MAINTENANCE: 'Maintenance',
+  LICENSES: 'Licenses',
+  KB: 'Knowledge Base',
+  REPORTS: 'Reports',
+  AUDIT: 'Audit Logs',
   ISP_SUBSCRIBERS: 'Subscribers & Packages',
   ISP_MIKROTIK: 'MikroTik Routers',
   ISP_MONITORING: 'Router & OLT Monitoring',

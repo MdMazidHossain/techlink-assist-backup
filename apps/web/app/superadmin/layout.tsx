@@ -16,6 +16,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
     { href: '/superadmin/plans', icon: '\u{1F4B3}', key: 'sa.plans' },
     { href: '/superadmin/users', icon: '\u{1F465}', key: 'sa.users' },
     { href: '/superadmin/revenue', icon: '\u{1F4B0}', key: 'sa.revenue' },
+    { href: '/superadmin/subscriptions', icon: '\u{1F4C5}', key: 'sa.subscriptions' },
     { href: '/superadmin/support', icon: '\u{1F3AB}', key: 'sa.support' },
     { href: '/superadmin/settings', icon: '\u2699\uFE0F', key: 'sa.settings' },
   ];

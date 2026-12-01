@@ -1,5 +1,5 @@
 'use client';
-import { OFFICE_MODULES, ISP_MODULES, ALL_MODULES, MODULE_LABELS, PLAN_LABELS, presetModules } from '../lib/modules';
+import { MODULE_GROUPS, ALL_MODULES, MODULE_LABELS, PLAN_LABELS, presetModules } from '../lib/modules';
 
 export default function ModulePicker({
   planType,
@@ -22,19 +22,35 @@ export default function ModulePicker({
     onChange('CUSTOM', next);
   };
 
-  const group = (title: string, list: string[]) => (
-    <div>
-      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">{title}</p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {list.map((m) => (
-          <label key={m} className={'flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer text-sm ' + (chosen.has(m) ? 'bg-blue-600/20 border-blue-500 text-white' : 'bg-slate-900 border-slate-700 text-slate-300')}>
-            <input type="checkbox" checked={chosen.has(m)} onChange={() => toggle(m)} className="accent-blue-500" />
-            <span>{MODULE_LABELS[m] || m}</span>
-          </label>
-        ))}
+  const setGroup = (list: string[], on: boolean) => {
+    const next = on ? Array.from(new Set([...modules, ...list])) : modules.filter((x) => list.indexOf(x) === -1);
+    onChange('CUSTOM', next);
+  };
+
+  const group = (title: string, list: string[]) => {
+    const onCount = list.filter((m) => chosen.has(m)).length;
+    const allOn = onCount === list.length;
+    return (
+      <div key={title}>
+        <div className="flex items-center justify-between mb-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            {title} <span className="text-slate-500 normal-case font-normal">({onCount}/{list.length})</span>
+          </p>
+          <button type="button" onClick={() => setGroup(list, !allOn)} className="text-xs font-semibold text-blue-400 hover:text-blue-300">
+            {allOn ? 'Turn all off' : 'Turn all on'}
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {list.map((m) => (
+            <label key={m} className={'flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer text-sm ' + (chosen.has(m) ? 'bg-blue-600/20 border-blue-500 text-white' : 'bg-slate-900 border-slate-700 text-slate-300')}>
+              <input type="checkbox" checked={chosen.has(m)} onChange={() => toggle(m)} className="accent-blue-500" />
+              <span>{MODULE_LABELS[m] || m}</span>
+            </label>
+          ))}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="bg-slate-900 border border-slate-700 rounded-xl p-4 space-y-4 text-white">
@@ -56,8 +72,7 @@ export default function ModulePicker({
         </div>
       </div>
 
-      {group('Office modules', OFFICE_MODULES)}
-      {group('ISP & Network modules', ISP_MODULES)}
+      {MODULE_GROUPS.map((g) => group(g.title, g.modules))}
     </div>
   );
 }

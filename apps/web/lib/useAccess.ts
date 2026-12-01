@@ -29,6 +29,12 @@ export const COMPANY_PAGE_PERMS: Record<string, string[] | null> = {
   '/company/support': ['contact_support'],
   '/company/audit': ['view_audit_logs'],
   '/company/billing': ['view_billing'],
+  '/company/isp/subscribers': ['customer_view', 'customer_manage'],
+  '/company/isp/routers': ['mikrotik_view', 'mikrotik_manage'],
+  '/company/isp/monitoring': ['olt_view', 'olt_manage', 'noc_dashboard_view'],
+  '/company/isp/topology': ['olt_view', 'olt_manage'],
+  '/company/isp/billing': ['billing_view', 'billing_manage'],
+  '/company/isp/portal': ['customer_view', 'customer_manage'],
   '/company/settings': null,
 };
 

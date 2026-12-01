@@ -2,13 +2,17 @@ import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Re
 import { Request } from 'express';
 import { SuperAdminService } from './superadmin.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { SuperAdminBillingService } from './superadmin-billing.service';
 
 type AuthReq = Request & { user: any };
 
 @Controller('superadmin')
 @UseGuards(JwtAuthGuard)
 export class SuperAdminController {
-  constructor(private readonly service: SuperAdminService) {}
+  constructor(
+    private readonly service: SuperAdminService,
+    private readonly billing: SuperAdminBillingService,
+  ) {}
 
   private checkRole(req: AuthReq) {
     if (req.user.role !== 'SUPER_ADMIN') throw new ForbiddenException('Super Admin access required');
@@ -49,6 +53,34 @@ export class SuperAdminController {
   deleteTenant(@Req() req: AuthReq, @Param('id') id: string, @Query('confirm') confirm: string) {
     this.checkRole(req);
     return this.service.deleteTenant(id, confirm, req.user);
+  }
+
+  // ----- Subscriptions & Billing -----
+  @Get('subscriptions')
+  getSubscriptions(@Req() req: AuthReq) { this.checkRole(req); return this.billing.getSubscriptions(); }
+
+  @Get('subscriptions/stats')
+  getSubscriptionStats(@Req() req: AuthReq) { this.checkRole(req); return this.billing.getSubscriptionStats(); }
+
+  @Get('invoices')
+  getInvoices(@Req() req: AuthReq, @Query('status') status?: string, @Query('limit') limit?: string) {
+    this.checkRole(req);
+    return this.billing.getInvoices(status, limit);
+  }
+
+  @Post('invoices/generate')
+  generateInvoices(@Req() req: AuthReq) { this.checkRole(req); return this.billing.generate(req.user); }
+
+  @Get('payment-history')
+  getPaymentHistory(@Req() req: AuthReq, @Query('limit') limit?: string) {
+    this.checkRole(req);
+    return this.billing.getPaymentHistory(limit);
+  }
+
+  @Patch('tenants/:id/features')
+  updateFeatures(@Req() req: AuthReq, @Param('id') id: string, @Body() data: any) {
+    this.checkRole(req);
+    return this.billing.updateFeatures(id, data, req.user);
   }
 
   // ----- Users -----

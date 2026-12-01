@@ -86,9 +86,67 @@ export class IspRoutersController {
     if (!found) throw new NotFoundException('Router not found');
     await this.prisma.$transaction([
       this.prisma.ispSubscriber.updateMany({ where: { tenantId: req.user.tenantId, routerId: id }, data: { routerId: null } }),
+      (this.prisma as any).ispOlt.updateMany({ where: { tenantId: req.user.tenantId, parentRouterId: id }, data: { parentRouterId: null } }),
+      (this.prisma as any).ispAlert.deleteMany({ where: { tenantId: req.user.tenantId, targetId: { startsWith: id } } }),
       this.prisma.ispRouter.delete({ where: { id } }),
     ]);
     return { message: 'Router deleted' };
+  }
+
+  // Router Details: interfaces (up / down / disabled + counters), resource, PPPoE sessions, open alerts
+  @Get(':id/details')
+  async details(@Req() req: AuthReq, @Param('id') id: string) {
+    assertRead(req);
+    const found = await this.prisma.ispRouter.findFirst({ where: { id, tenantId: req.user.tenantId } });
+    if (!found) throw new NotFoundException('Router not found');
+    const live = await this.mt.routerLive(found);
+    const alerts = await (this.prisma as any).ispAlert.findMany({
+      where: { tenantId: req.user.tenantId, status: 'OPEN', targetId: { startsWith: id } },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    return { router: publicRouter(found), ...live, alerts };
+  }
+
+  // Test Connection for the Add / Edit form: works before the router is saved
+  @Post('test-connection')
+  async testConnection(@Req() req: AuthReq, @Body() body: any) {
+    assertWrite(req);
+    const b = body || {};
+    let password = b.password !== undefined && String(b.password) !== '' ? String(b.password) : '';
+    if (!password && b.id) {
+      const found = await this.prisma.ispRouter.findFirst({ where: { id: String(b.id), tenantId: req.user.tenantId } });
+      if (!found) throw new NotFoundException('Router not found');
+      password = found.password || '';
+    }
+    const username = str(b.username);
+    if (!username) throw new BadRequestException('Username is required');
+    const p = b.apiPort === undefined || b.apiPort === '' ? 8728 : parseInt(String(b.apiPort), 10);
+    if (!isFinite(p) || p < 1 || p > 65535) throw new BadRequestException('API port must be between 1 and 65535');
+    return this.mt.testConnection({ ipAddress: cleanHost(b.ipAddress), apiPort: p, username, password, simulation: !!b.simulation });
+  }
+
+  @Get(':id/live')
+  async live(@Req() req: AuthReq, @Param('id') id: string) {
+    assertRead(req);
+    const found = await this.prisma.ispRouter.findFirst({ where: { id, tenantId: req.user.tenantId } });
+    if (!found) throw new NotFoundException('Router not found');
+    const db: any = this.prisma as any;
+    const [liveData, alerts] = await Promise.all([
+      this.mt.routerLive(found, false),
+      db.ispAlert.findMany({
+        where: {
+          tenantId: req.user.tenantId,
+          OR: [
+            { targetId: found.id },
+            { targetId: { startsWith: found.id + ':' } },
+          ],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 25,
+      }),
+    ]);
+    return { router: publicRouter(found), live: liveData, alerts };
   }
 
   @Post(':id/test')
@@ -96,6 +154,6 @@ export class IspRoutersController {
     assertWrite(req);
     const found = await this.prisma.ispRouter.findFirst({ where: { id, tenantId: req.user.tenantId } });
     if (!found) throw new NotFoundException('Router not found');
-    return this.mt.checkRouterAndSave(found);
+    return this.mt.checkRouterDetailedAndSave(found);
   }
 }

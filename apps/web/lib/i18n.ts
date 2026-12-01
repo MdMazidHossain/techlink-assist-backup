@@ -13,6 +13,7 @@ const en: Record<string, string> = {
   'sa.plans': 'Subscription Plans',
   'sa.users': 'All Users',
   'sa.revenue': 'Revenue',
+  'sa.subscriptions': 'Subscriptions & Billing',
   'sa.support': 'Support Tickets',
   'sa.settings': 'Platform Settings',
   'sa.owner': 'Platform Owner',

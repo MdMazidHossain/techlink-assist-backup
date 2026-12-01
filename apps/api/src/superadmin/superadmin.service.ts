@@ -246,6 +246,16 @@ export class SuperAdminService {
     const validPlanId = await this.resolvePlan(data && data.subscriptionPlanId);
     const passwordHash = await bcrypt.hash(password, 10);
 
+    // Modules: what the Super Admin sent always wins. Otherwise the modules of the chosen plan are used.
+    const moduleData: any = this.moduleFields(data);
+    if (moduleData.enabledModules === undefined && validPlanId) {
+      const pm = await this.modulesOfPlan(validPlanId);
+      if (pm) {
+        moduleData.enabledModules = pm;
+        moduleData.planType = 'CUSTOM';
+      }
+    }
+
     let result: any;
     try {
       result = await this.prisma.$transaction(async (tx) => {
@@ -256,7 +266,7 @@ export class SuperAdminService {
             status: 'ACTIVE',
             subscriptionPlanId: validPlanId,
             subscriptionEndsAt: validPlanId ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) : null,
-            ...this.moduleFields(data),
+            ...moduleData,
           },
         });
 
@@ -647,12 +657,54 @@ export class SuperAdminService {
     return this.prisma.subscriptionPlan.findMany({ where: { isActive: true }, orderBy: { price: 'asc' } });
   }
 
+  // The modules a plan includes (empty or missing list = the plan has no modules saved)
+  private async modulesOfPlan(planId: string): Promise<string[] | null> {
+    const plan: any = await this.prisma.subscriptionPlan.findUnique({ where: { id: planId }, select: { features: true } });
+    if (!plan || !Array.isArray(plan.features)) return null;
+    const list = normalizeModules(plan.features);
+    return list.length > 0 ? list : null;
+  }
+
+  // Only known plan fields are saved. features = the list of modules this plan includes.
+  private planData(data: any, isNew: boolean): any {
+    data = data || {};
+    const out: any = {};
+    if (data.name !== undefined || isNew) {
+      const n = this.str(data.name);
+      if (!n) throw new BadRequestException('Plan name is required');
+      out.name = n;
+    }
+    if (data.description !== undefined) out.description = this.str(data.description) || null;
+    if (data.price !== undefined || isNew) {
+      const p = data.price === '' || data.price === null || data.price === undefined ? NaN : Number(data.price);
+      if (isNaN(p) || p < 0) throw new BadRequestException('Price must be a number (0 or more)');
+      out.price = p;
+    }
+    if (data.billingCycle !== undefined) {
+      const b = this.str(data.billingCycle);
+      if (b !== 'MONTHLY' && b !== 'YEARLY') throw new BadRequestException('Billing cycle must be MONTHLY or YEARLY');
+      out.billingCycle = b;
+    }
+    for (const k of ['maxUsers', 'maxAssets', 'maxDevices']) {
+      if (data[k] === undefined || data[k] === null || data[k] === '') continue;
+      const n = parseInt(String(data[k]), 10);
+      if (isNaN(n) || n < 0) throw new BadRequestException(k + ' must be a whole number (0 or more)');
+      out[k] = n;
+    }
+    if (data.isActive !== undefined) out.isActive = !!data.isActive;
+    if (data.features !== undefined) {
+      if (!Array.isArray(data.features)) throw new BadRequestException('features must be a list of modules');
+      out.features = normalizeModules(data.features);
+    }
+    return out;
+  }
+
   async createPlan(data: any) {
-    return this.prisma.subscriptionPlan.create({ data });
+    return this.prisma.subscriptionPlan.create({ data: this.planData(data, true) });
   }
 
   async updatePlan(id: string, data: any) {
-    return this.prisma.subscriptionPlan.update({ where: { id }, data });
+    return this.prisma.subscriptionPlan.update({ where: { id }, data: this.planData(data, false) });
   }
 
   async deletePlan(id: string) {

@@ -139,6 +139,7 @@ model Tenant {
   subscriptionPlanId String?
   subscriptionPlan   SubscriptionPlan? @relation(fields: [subscriptionPlanId], references: [id])
     subscriptionEndsAt DateTime?
+  isSuspended         Boolean           @default(false)
   smtpHost           String?
   smtpPort           Int?              @default(587)
   smtpSecure         Boolean           @default(false)
@@ -241,6 +242,7 @@ model User {
   payslips        Payslip[]
 
   canViewLeaveBalance Boolean @default(false)
+  exemptFromAttendance Boolean @default(false)
 
   employeeId   String?
   supervisorId String?
@@ -1180,6 +1182,7 @@ model IspPackage {
 }
 
 model IspSubscriber {
+  customerCode  String?
   id            String       @id @default(uuid())
   tenantId      String
   tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -1201,11 +1204,15 @@ model IspSubscriber {
   gpsLng        Float?
   status        String       @default("ACTIVE")
   billingDay    Int          @default(1)
+  mikrotikSyncStatus String?
+  mikrotikSyncError  String?
+  mikrotikSyncedAt   DateTime?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   invoices      IspInvoice[]
 
   @@unique([tenantId, pppoeUsername])
+  @@unique([tenantId, customerCode])
   @@index([tenantId, status])
   @@index([tenantId, zone])
 }
@@ -1246,6 +1253,7 @@ model IspRouter {
 
   @@unique([tenantId, name])
   @@index([tenantId])
+  ifaceSnapshot Json?
 }
 
 model IspOlt {
@@ -1267,4 +1275,42 @@ model IspOlt {
 
   @@unique([tenantId, name])
   @@index([tenantId])
+  parentRouterId String?
+  snmpPort       Int     @default(161)
+  snmpCommunity  String?
+}
+
+// ================= ISP NOC (ONU + Alerts) =================
+model IspOnu {
+  id          String   @id @default(uuid())
+  tenantId    String
+  oltId       String
+  ponPort     String
+  onuKey      String
+  serial      String?
+  mac         String?
+  name        String?
+  status      String   @default("ONLINE")
+  rxPowerDbm  Float?
+  updatedAt   DateTime @updatedAt
+
+  @@unique([oltId, onuKey])
+  @@index([tenantId])
+  @@index([oltId, ponPort])
+}
+
+model IspAlert {
+  id         String    @id @default(uuid())
+  tenantId   String
+  kind       String
+  targetType String
+  targetId   String
+  targetName String
+  message    String
+  status     String    @default("OPEN")
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([tenantId, status])
+  @@index([tenantId, targetId])
 }

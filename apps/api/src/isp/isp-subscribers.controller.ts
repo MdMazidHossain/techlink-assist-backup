@@ -1,27 +1,43 @@
+/* TL_TWO_WAY_SYNC */
 import {
   BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Query, Req, UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
+import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TenantGuard } from '../auth/tenant.guard';
 import { RequireModule } from '../modules/modules.interceptor';
-import { SUB_STATUSES, assertRead, assertWrite, publicSubscriber, str, subscriberData } from './isp.util';
+import { SUB_STATUSES, assertRead, assertWrite, encryptSecret, publicSubscriber, str, subscriberData } from './isp.util';
 import { MikrotikService } from './mikrotik.service';
+import { IspSyncService } from './isp-sync.service';
 
 type AuthReq = Request & { user: any };
 
 const INCLUDE_PACKAGE = { ispPackage: { select: { id: true, name: true, bandwidthMbps: true, monthlyPrice: true } } };
 
+function randomPassword(): string {
+  const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(10);
+  let out = '';
+  for (let i = 0; i < 10; i++) out += chars[bytes[i] % chars.length];
+  return out;
+}
+
 @Controller('isp/subscribers')
 @UseGuards(JwtAuthGuard, TenantGuard)
 @RequireModule('ISP_SUBSCRIBERS')
 export class IspSubscribersController {
-  constructor(private prisma: PrismaService, private mt: MikrotikService) {}
+  constructor(private prisma: PrismaService, private mt: MikrotikService, private codes: IspSyncService) {}
 
   private async assertPackage(tenantId: string, packageId: string) {
     const p = await this.prisma.ispPackage.findFirst({ where: { id: packageId, tenantId } });
     if (!p) throw new BadRequestException('Please choose a valid package');
+  }
+
+  private async assertRouter(tenantId: string, routerId: string) {
+    const r = await this.prisma.ispRouter.findFirst({ where: { id: routerId, tenantId } });
+    if (!r) throw new BadRequestException('Please choose a valid router');
   }
 
   @Get()
@@ -31,6 +47,7 @@ export class IspSubscribersController {
     @Query('zone') zone?: string,
     @Query('status') status?: string,
     @Query('packageId') packageId?: string,
+    @Query('routerId') routerId?: string,
   ) {
     assertRead(req);
     const where: any = { tenantId: req.user.tenantId };
@@ -40,6 +57,7 @@ export class IspSubscribersController {
     }
     if (zone) where.zone = zone;
     if (packageId) where.packageId = packageId;
+    if (routerId) where.routerId = routerId;
     const s = str(q);
     if (s) {
       where.OR = [
@@ -55,9 +73,57 @@ export class IspSubscribersController {
       where,
       include: INCLUDE_PACKAGE,
       orderBy: { createdAt: 'desc' },
-      take: 1000,
+      take: 5000,
     });
     return rows.map(publicSubscriber);
+  }
+
+  // Exact totals for the summary cards (not limited to the 1000 rows of the list)
+  @Get('summary')
+  async summary(@Req() req: AuthReq, @Query('routerId') routerId?: string) {
+    assertRead(req);
+    const tenantId = req.user.tenantId;
+    const db: any = this.prisma as any;
+    const base: any = routerId ? { tenantId, routerId } : { tenantId };
+    const [byStatus, byPkg, pkgs, pushFailed]: any[] = await Promise.all([
+      db.ispSubscriber.groupBy({ by: ['status'], where: base, _count: { _all: true } }),
+      db.ispSubscriber.groupBy({ by: ['packageId'], where: base, _count: { _all: true } }),
+      db.ispPackage.findMany({ where: { tenantId }, select: { id: true, name: true, bandwidthMbps: true }, orderBy: { name: 'asc' } }),
+      db.ispSubscriber.count({ where: { ...base, mikrotikSyncStatus: 'FAILED' } }),
+    ]);
+    const st: Record<string, number> = {};
+    let total = 0;
+    byStatus.forEach((r: any) => { st[r.status] = r._count._all; total += r._count._all; });
+    const pc: Record<string, number> = {};
+    byPkg.forEach((r: any) => { pc[r.packageId] = r._count._all; });
+    return {
+      total,
+      byStatus: st,
+      pushFailed,
+      packages: pkgs.map((p: any) => ({ id: p.id, name: p.name, bandwidthMbps: p.bandwidthMbps, count: pc[p.id] || 0 })),
+    };
+  }
+
+  // Live numbers read from the routers: total = PPP Secret, active = PPP Active (online now)
+  @Get('live-stats')
+  async liveStats(@Req() req: AuthReq) {
+    assertRead(req);
+    const routers = await this.prisma.ispRouter.findMany({ where: { tenantId: req.user.tenantId }, orderBy: { name: 'asc' } });
+    const rows = await Promise.all(
+      routers.map(async (r) => {
+        const c: any = await this.mt.pppoeCounts(r);
+        return { routerId: r.id, name: r.name, simulation: !!r.simulation, online: !!c.ok, total: c.total || 0, active: c.active || 0, message: c.message };
+      }),
+    );
+    return {
+      routers: rows,
+      totals: {
+        routers: rows.length,
+        routersOnline: rows.filter((x) => x.online).length,
+        total: rows.reduce((a, x) => a + x.total, 0),
+        active: rows.reduce((a, x) => a + x.active, 0),
+      },
+    };
   }
 
   @Get('zones')
@@ -72,22 +138,48 @@ export class IspSubscribersController {
     return rows.map((r) => r.zone);
   }
 
+  // Body may contain pushToRouter: true  -> also creates the PPPoE secret on the MikroTik router.
+  // The customer is ALWAYS saved. If the router fails, the error is returned in routerPush and kept on the customer.
   @Post()
   async create(@Req() req: AuthReq, @Body() body: any) {
     assertWrite(req);
+    const tenantId = req.user.tenantId;
     const data = subscriberData(body, false);
+    const push = !!(body && (body.pushToRouter === true || body.pushToRouter === 'true'));
     if (!data.packageId) throw new BadRequestException('Package is required');
-    await this.assertPackage(req.user.tenantId, data.packageId);
+    await this.assertPackage(tenantId, data.packageId);
+    if (data.routerId) await this.assertRouter(tenantId, data.routerId);
+    if (push) {
+      if (!data.routerId) throw new BadRequestException('Choose a router to create the PPPoE user on MikroTik');
+      if (!data.pppoeUsername) throw new BadRequestException('PPPoE username is required to create it on MikroTik');
+      if (!data.pppoePassword) data.pppoePassword = encryptSecret(randomPassword());
+    }
+    let created: any;
     try {
-      const created = await this.prisma.ispSubscriber.create({
-        data: { tenantId: req.user.tenantId, ...data },
+      created = await this.prisma.ispSubscriber.create({
+        data: { tenantId, ...data, customerCode: await this.codes.next(tenantId) },
         include: INCLUDE_PACKAGE,
       });
-      return publicSubscriber(created);
     } catch (e: any) {
-      if (e && e.code === 'P2002') throw new ConflictException('This PPPoE username is already used by another subscriber');
+      if (e && e.code === 'P2002') throw new ConflictException('This PPPoE username or customer code is already used by another subscriber');
       throw e;
     }
+    if (!push) return publicSubscriber(created);
+    const routerPush = await this.mt.pushAndRecord(created);
+    const fresh = await this.prisma.ispSubscriber.findFirst({ where: { id: created.id }, include: INCLUDE_PACKAGE });
+    return { ...publicSubscriber(fresh || created), routerPush };
+  }
+
+  // "Retry Push to MikroTik"
+  @Post(':id/push')
+  async retryPush(@Req() req: AuthReq, @Param('id') id: string) {
+    assertWrite(req);
+    const found = await this.prisma.ispSubscriber.findFirst({ where: { id, tenantId: req.user.tenantId } });
+    if (!found) throw new NotFoundException('Subscriber not found');
+    if (!found.routerId) throw new BadRequestException('This customer has no router selected. Edit the customer and choose a router first.');
+    const routerPush = await this.mt.pushAndRecord(found);
+    const fresh = await this.prisma.ispSubscriber.findFirst({ where: { id }, include: INCLUDE_PACKAGE });
+    return { ...publicSubscriber(fresh || found), routerPush };
   }
 
   @Patch(':id')
@@ -100,6 +192,7 @@ export class IspSubscribersController {
       if (!data.packageId) throw new BadRequestException('Package is required');
       await this.assertPackage(req.user.tenantId, data.packageId);
     }
+    if (data.routerId) await this.assertRouter(req.user.tenantId, data.routerId);
     try {
       const saved = await this.prisma.ispSubscriber.update({ where: { id }, data, include: INCLUDE_PACKAGE });
       let sync: any = null;
@@ -111,7 +204,6 @@ export class IspSubscribersController {
     }
   }
 
-  // Phase 3 will also enable / disable the PPPoE line on the MikroTik router from here
   @Patch(':id/status')
   async setStatus(@Req() req: AuthReq, @Param('id') id: string, @Body() body: { status?: string }) {
     assertWrite(req);

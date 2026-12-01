@@ -68,6 +68,18 @@ export const ALL_PERMISSIONS = [
   { key: 'VIEW_ATTENDANCE_REPORTS', label: 'View Attendance Reports', description: 'See daily and monthly attendance reports of all employees', category: 'Attendance' },
   { key: 'VIEW_PAYSLIP', label: 'View My Payslips', description: 'See and download your own salary slips', category: 'Payroll' },
   { key: 'MANAGE_PAYROLL', label: 'Manage Payroll', description: 'Set salaries, generate payroll and send salary slips', category: 'Payroll' },
+
+  // ===== ISP & NETWORK (shown only for companies that have ISP modules) =====
+  { key: 'mikrotik_view', label: 'View MikroTik Routers', description: 'See MikroTik routers and their status', category: 'ISP Network' },
+  { key: 'mikrotik_manage', label: 'Manage MikroTik Routers', description: 'Add, edit and delete MikroTik routers', category: 'ISP Network' },
+  { key: 'olt_view', label: 'View OLT Monitoring', description: 'See OLT and ONU monitoring', category: 'ISP Network' },
+  { key: 'olt_manage', label: 'Manage OLTs', description: 'Add, edit and delete OLTs', category: 'ISP Network' },
+  { key: 'billing_view', label: 'View ISP Billing', description: 'See subscriber invoices and payments', category: 'ISP Billing' },
+  { key: 'billing_manage', label: 'Manage ISP Billing', description: 'Generate invoices and record payments', category: 'ISP Billing' },
+  { key: 'customer_view', label: 'View Subscribers', description: 'See subscribers and packages', category: 'ISP Customers' },
+  { key: 'customer_manage', label: 'Manage Subscribers', description: 'Add, edit and delete subscribers and packages', category: 'ISP Customers' },
+  { key: 'noc_dashboard_view', label: 'NOC Dashboard', description: 'See the Network Operations Center dashboard', category: 'ISP Dashboards' },
+  { key: 'technician_dashboard_view', label: 'Technician Dashboard', description: 'See the field technician dashboard', category: 'ISP Dashboards' },
 ];
 
 // SAME base permissions for both Employee and Technician

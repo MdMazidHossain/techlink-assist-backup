@@ -1,10 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../components/hrApi';
-
-const INPUT = 'px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg w-full text-sm text-white';
-const BRANDS = ['Huawei', 'ZTE', 'VSOL', 'BDCOM', 'C-Data'];
-const EMPTY: any = { name: '', ipAddress: '', brandSel: 'Huawei', brandCustom: '', totalPonPorts: '8', simulation: false };
+import IspAlerts from '../../../../components/IspAlerts';
+import IspOltForm from '../../../../components/IspOltForm';
+import IspOltDetails from '../../../../components/IspOltDetails';
+import IspRouterDetails from '../../../../components/IspRouterDetails';
 
 function fmt(v: any) {
   if (!v) return 'never';
@@ -24,10 +24,9 @@ export default function IspMonitoringPage() {
   const [ok, setOk] = useState('');
   const [busy, setBusy] = useState('');
   const [reload, setReload] = useState(0);
-  const [form, setForm] = useState<any>(null);
-  const [editId, setEditId] = useState<string | null>(null);
-  const [formError, setFormError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState<any>(null); // { olt: null } = add, { olt } = edit
+  const [oltId, setOltId] = useState('');
+  const [router, setRouter] = useState<any>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,40 +57,10 @@ export default function IspMonitoringPage() {
   const checkOlt = async (o: any) => {
     setError(''); setOk(''); setBusy(o.id);
     try {
-      await api('/isp/olts/' + o.id + '/check', { method: 'POST' });
+      const r = await api('/isp/olts/' + o.id + '/check', { method: 'POST' });
+      if (r.status === 'OFFLINE') setError(o.name + ': ' + r.message); else setOk(o.name + ': ' + r.message);
       setReload(reload + 1);
     } catch (e: any) { setError(e.message || 'Check failed'); } finally { setBusy(''); }
-  };
-
-  const openNew = () => { setFormError(''); setEditId(null); setForm({ ...EMPTY }); };
-  const openEdit = (o: any) => {
-    setFormError('');
-    setEditId(o.id);
-    const known = BRANDS.indexOf(o.brand) !== -1;
-    setForm({
-      name: o.name, ipAddress: o.ipAddress, brandSel: known ? o.brand : 'Other', brandCustom: known ? '' : o.brand,
-      totalPonPorts: String(o.totalPonPorts), simulation: !!o.simulation,
-    });
-  };
-
-  const save = async () => {
-    setFormError('');
-    setSaving(true);
-    try {
-      const body = {
-        name: form.name, ipAddress: form.ipAddress,
-        brand: form.brandSel === 'Other' ? form.brandCustom : form.brandSel,
-        totalPonPorts: form.totalPonPorts, simulation: !!form.simulation,
-      };
-      await api(editId ? '/isp/olts/' + editId : '/isp/olts', { method: editId ? 'PATCH' : 'POST', body: JSON.stringify(body) });
-      setOk(editId ? 'OLT updated' : 'OLT added');
-      setForm(null);
-      setReload(reload + 1);
-    } catch (e: any) {
-      setFormError(e.message || 'Failed to save');
-    } finally {
-      setSaving(false);
-    }
   };
 
   const remove = async (o: any) => {
@@ -104,7 +73,6 @@ export default function IspMonitoringPage() {
     } catch (e: any) { setError(e.message || 'Failed to delete'); }
   };
 
-  const set = (k: string, v: any) => setForm({ ...form, [k]: v });
   const t = data ? data.totals : null;
 
   return (
@@ -113,7 +81,7 @@ export default function IspMonitoringPage() {
         <h2 className="text-2xl md:text-3xl font-bold">Router &amp; OLT Monitoring</h2>
         <div className="flex gap-2">
           <button onClick={checkAll} disabled={busy !== ''} className="px-4 py-2 bg-green-600 hover:bg-green-500 rounded-lg font-semibold disabled:opacity-50">{busy === 'all' ? 'Checking...' : 'Check All Now'}</button>
-          <button onClick={openNew} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold">+ Add OLT</button>
+          <button onClick={() => setForm({ olt: null })} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold">+ Add OLT</button>
         </div>
       </div>
 
@@ -136,6 +104,8 @@ export default function IspMonitoringPage() {
             <div className="bg-slate-800 border border-slate-700 rounded-xl p-4"><p className="text-xs text-slate-400">Low signal ONU</p><p className="text-2xl font-bold text-yellow-400">{t.onuLowSignal}</p></div>
           </div>
 
+          <IspAlerts refresh={data} />
+
           <h3 className="text-lg font-bold mb-3">Routers</h3>
           {data.routers.length === 0 ? <p className="text-slate-400 mb-6 text-sm">No routers. Add them from the MikroTik Routers page.</p> : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
@@ -147,6 +117,7 @@ export default function IspMonitoringPage() {
                   </div>
                   <p className="text-xs text-slate-500 mt-2">Checked: {fmt(r.lastCheckedAt)}</p>
                   {r.lastMessage ? <p className="text-xs text-slate-400 mt-1">{r.lastMessage}</p> : null}
+                  <button onClick={() => setRouter(r)} className="mt-3 px-2 py-1 bg-slate-600 hover:bg-slate-500 rounded text-xs font-semibold">Details / Live</button>
                 </div>
               ))}
             </div>
@@ -158,7 +129,7 @@ export default function IspMonitoringPage() {
               {data.olts.map((o: any) => (
                 <div key={o.id} className="bg-slate-800 border border-slate-700 rounded-xl p-4">
                   <div className="flex justify-between items-start">
-                    <div><p className="font-semibold">{o.name}</p><p className="text-xs text-slate-500">{o.brand} &middot; {o.totalPonPorts} PON &middot; <span className="font-mono">{o.ipAddress}</span></p></div>
+                    <div><p className="font-semibold">{o.name}</p><p className="text-xs text-slate-500">{o.brand} {o.oltModel || ''} &middot; {o.totalPonPorts} PON &middot; <span className="font-mono">{o.ipAddress}</span></p></div>
                     <span className={'px-2 py-1 rounded text-xs font-semibold ' + badge(o.status)}>{o.status}</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 mt-3 text-center">
@@ -168,9 +139,10 @@ export default function IspMonitoringPage() {
                   </div>
                   <p className="text-xs text-slate-500 mt-2">{o.simulation ? 'Simulation mode. ' : ''}Checked: {fmt(o.lastPingAt)}</p>
                   {o.lastMessage ? <p className="text-xs text-slate-400 mt-1">{o.lastMessage}</p> : null}
-                  <div className="flex gap-2 mt-3">
-                    <button onClick={() => checkOlt(o)} disabled={busy !== ''} className="px-2 py-1 bg-green-600 hover:bg-green-500 rounded text-xs font-semibold disabled:opacity-50">{busy === o.id ? '...' : 'Check'}</button>
-                    <button onClick={() => openEdit(o)} className="px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs font-semibold">Edit</button>
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    <button onClick={() => checkOlt(o)} disabled={busy !== ''} className="px-2 py-1 bg-green-600 hover:bg-green-500 rounded text-xs font-semibold disabled:opacity-50">{busy === o.id ? 'Polling...' : 'Poll / Check'}</button>
+                    <button onClick={() => setOltId(o.id)} className="px-2 py-1 bg-slate-600 hover:bg-slate-500 rounded text-xs font-semibold">Details</button>
+                    <button onClick={() => setForm({ olt: o })} className="px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs font-semibold">Edit</button>
                     <button onClick={() => remove(o)} className="px-2 py-1 bg-red-600 hover:bg-red-500 rounded text-xs font-semibold">Delete</button>
                   </div>
                 </div>
@@ -181,31 +153,11 @@ export default function IspMonitoringPage() {
       )}
 
       {form && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
-          <div className="bg-slate-800 border border-slate-700 rounded-xl p-5 max-w-md w-full max-h-[92vh] overflow-y-auto">
-            <h3 className="text-xl font-bold mb-4">{editId ? 'Edit OLT' : 'Add OLT'}</h3>
-            {formError && <div className="bg-red-500/20 border border-red-500 text-red-400 p-3 rounded-lg mb-4 text-sm">{formError}</div>}
-            <div className="space-y-3">
-              <input className={INPUT} placeholder="OLT name *" value={form.name} onChange={(e) => set('name', e.target.value)} />
-              <input className={INPUT} placeholder="IP address *" value={form.ipAddress} onChange={(e) => set('ipAddress', e.target.value)} />
-              <select className={INPUT} value={form.brandSel} onChange={(e) => set('brandSel', e.target.value)}>
-                {BRANDS.map((b) => <option key={b} value={b}>{b}</option>)}
-                <option value="Other">Other (type below)</option>
-              </select>
-              {form.brandSel === 'Other' && <input className={INPUT} placeholder="Brand name *" value={form.brandCustom} onChange={(e) => set('brandCustom', e.target.value)} />}
-              <input className={INPUT} type="number" min={1} max={256} placeholder="Total PON ports" value={form.totalPonPorts} onChange={(e) => set('totalPonPorts', e.target.value)} />
-              <label className="flex items-center gap-2 text-sm text-slate-300">
-                <input type="checkbox" checked={!!form.simulation} onChange={(e) => set('simulation', e.target.checked)} />
-                Simulation mode (demo ONU numbers)
-              </label>
-            </div>
-            <div className="flex gap-2 mt-5">
-              <button onClick={save} disabled={saving} className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-500 rounded-lg font-semibold disabled:opacity-50">{saving ? 'Saving...' : 'Save'}</button>
-              <button onClick={() => setForm(null)} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg font-semibold">Cancel</button>
-            </div>
-          </div>
-        </div>
+        <IspOltForm olt={form.olt} routers={data ? data.routers : []} onClose={() => setForm(null)}
+          onSaved={(msg: string) => { setForm(null); setError(''); setOk(msg); setReload((x) => x + 1); }} />
       )}
+      {oltId && <IspOltDetails oltId={oltId} onClose={() => setOltId('')} onChanged={() => setReload((x) => x + 1)} />}
+      {router && <IspRouterDetails router={router} onClose={() => setRouter(null)} />}
     </div>
   );
 }

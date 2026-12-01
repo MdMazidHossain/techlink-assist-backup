@@ -1,6 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../components/hrApi';
+import IspSyncModal from '../../../../components/IspSyncModal';
+import IspImportModal from '../../../../components/IspImportModal';
+import IspSubscriberSummary from '../../../../components/IspSubscriberSummary';
+import IspSubscriberDetails from '../../../../components/IspSubscriberDetails';
 
 const STATUSES = ['ACTIVE', 'EXPIRED', 'SUSPENDED', 'PENDING'];
 const STATUS_CLS: Record<string, string> = {
@@ -14,7 +18,7 @@ const INPUT = 'px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg w-full 
 const EMPTY_SUB: any = {
   name: '', phone: '', email: '', address: '', zone: '', subZone: '', packageId: '', routerId: '',
   pppoeUsername: '', pppoePassword: '', staticIp: '', onuMac: '', oltPort: '',
-  gpsLat: '', gpsLng: '', status: 'ACTIVE', billingDay: '1',
+  gpsLat: '', gpsLng: '', status: 'ACTIVE', billingDay: '1', pushToRouter: false,
 };
 const EMPTY_PKG: any = { name: '', bandwidthMbps: '', mikrotikProfile: '', monthlyPrice: '' };
 
@@ -28,17 +32,24 @@ export default function IspSubscribersPage() {
   const [zone, setZone] = useState('');
   const [status, setStatus] = useState('');
   const [packageId, setPackageId] = useState('');
+  const [routerFilter, setRouterFilter] = useState('');
+  const [live, setLive] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
   const [reload, setReload] = useState(0);
+  const [showSync, setShowSync] = useState(false);
+  const [showImport, setShowImport] = useState(false);
 
   const [subForm, setSubForm] = useState<any>(null);
   const [subId, setSubId] = useState<string | null>(null);
   const [pkgForm, setPkgForm] = useState<any>(null);
   const [pkgId, setPkgId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pushing, setPushing] = useState('');
   const [formError, setFormError] = useState('');
+  const [summary, setSummary] = useState<any>(null);
+  const [detailId, setDetailId] = useState('');
 
   const loadPackages = async () => {
     try { setPackages(await api('/isp/packages')); } catch (e: any) { setError(e.message || 'Failed to load packages'); }
@@ -55,6 +66,7 @@ export default function IspSubscribersPage() {
     if (zone) p.set('zone', zone);
     if (status) p.set('status', status);
     if (packageId) p.set('packageId', packageId);
+    if (routerFilter) p.set('routerId', routerFilter);
     try {
       const d = await api('/isp/subscribers?' + p.toString());
       setSubs(Array.isArray(d) ? d : []);
@@ -66,11 +78,20 @@ export default function IspSubscribersPage() {
     }
   };
 
+  const loadSummary = async () => {
+    try { setSummary(await api('/isp/subscribers/summary' + (routerFilter ? '?routerId=' + encodeURIComponent(routerFilter) : ''))); } catch (e: any) { setError(e.message || 'Failed to load the summary'); }
+  };
+
+  const loadLive = async () => {
+    try { setLive(await api('/isp/subscribers/live-stats')); } catch (e: any) { setLive(null); }
+  };
   useEffect(() => { loadPackages(); loadZones(); loadRouters(); }, [reload]);
+  useEffect(() => { loadSummary(); }, [reload, routerFilter]);
+  useEffect(() => { loadLive(); }, [reload]);
   useEffect(() => {
     const t = setTimeout(loadSubs, 250);
     return () => clearTimeout(t);
-  }, [q, zone, status, packageId, reload]);
+  }, [q, zone, status, packageId, routerFilter, reload]);
 
   // ---------- subscribers ----------
   const openNewSub = () => {
@@ -98,11 +119,16 @@ export default function IspSubscribersPage() {
       const body: any = { ...subForm };
       delete body.hasPassword;
       if (!body.pppoePassword) delete body.pppoePassword;
-      await api(subId ? '/isp/subscribers/' + subId : '/isp/subscribers', {
+      const saved: any = await api(subId ? '/isp/subscribers/' + subId : '/isp/subscribers', {
         method: subId ? 'PATCH' : 'POST',
         body: JSON.stringify(body),
       });
-      setOk(subId ? 'Subscriber updated' : 'Subscriber created');
+      if (saved && saved.routerPush) {
+        if (saved.routerPush.ok) setOk('Subscriber created. MikroTik: ' + saved.routerPush.message);
+        else setError('Subscriber saved, but NOT created on MikroTik: ' + saved.routerPush.message + ' Use "Retry Push to MikroTik" in the list.');
+      } else {
+        setOk(subId ? 'Subscriber updated' : 'Subscriber created');
+      }
       setSubForm(null);
       setReload(reload + 1);
     } catch (e: any) {
@@ -111,6 +137,22 @@ export default function IspSubscribersPage() {
       setSaving(false);
     }
   };
+  // "Retry Push to MikroTik"
+  const retryPush = async (s: any) => {
+    setError(''); setOk(''); setPushing(s.id);
+    try {
+      const res: any = await api('/isp/subscribers/' + s.id + '/push', { method: 'POST' });
+      const rp = res && res.routerPush;
+      if (rp && rp.ok) setOk(s.name + ': ' + rp.message);
+      else setError(s.name + ': ' + (rp && rp.message ? rp.message : 'Push failed'));
+      setReload((x) => x + 1);
+    } catch (e: any) {
+      setError(e.message || 'Push failed');
+    } finally {
+      setPushing('');
+    }
+  };
+
   const toggleStatus = async (s: any) => {
     setError(''); setOk('');
     try {
@@ -175,13 +217,33 @@ export default function IspSubscribersPage() {
     <div className="p-4 md:p-8 text-white">
       <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <h2 className="text-2xl md:text-3xl font-bold">Subscribers &amp; Packages</h2>
-        <button onClick={tab === 'subscribers' ? openNewSub : openNewPkg} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold">
-          {tab === 'subscribers' ? '+ New Subscriber' : '+ New Package'}
-        </button>
+        <div className="flex gap-2">
+          <button onClick={() => setReload((x) => x + 1)} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg font-semibold">Refresh</button>
+          <button onClick={tab === 'subscribers' ? openNewSub : openNewPkg} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold">
+            {tab === 'subscribers' ? '+ New Subscriber' : '+ New Package'}
+          </button>
+        </div>
       </div>
 
+      <div className="flex flex-wrap gap-2 mb-4">
+        <button onClick={() => setShowSync(true)} className="px-4 py-2 bg-purple-600 hover:bg-purple-500 rounded-lg text-sm font-semibold">Sync Users from MikroTik</button>
+        <button onClick={() => setShowImport(true)} className="px-4 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-semibold">Bulk Import (CSV)</button>
+        <button
+          onClick={async () => {
+            setError(''); setOk('');
+            try {
+              const r: any = await api('/isp/customer-codes/assign', { method: 'POST' });
+              setOk('Customer IDs created for ' + r.assigned + ' subscriber(s)');
+              setReload(reload + 1);
+            } catch (e: any) { setError(e.message || 'Failed to create customer IDs'); }
+          }}
+          className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-semibold"
+        >
+          Create IDs for old subscribers
+        </button>
+      </div>
       <div className="flex gap-2 mb-4">
-        <button onClick={() => setTab('subscribers')} className={'px-4 py-2 rounded-lg text-sm font-semibold ' + (tab === 'subscribers' ? 'bg-blue-600' : 'bg-slate-700 hover:bg-slate-600')}>Subscribers ({subs.length})</button>
+        <button onClick={() => setTab('subscribers')} className={'px-4 py-2 rounded-lg text-sm font-semibold ' + (tab === 'subscribers' ? 'bg-blue-600' : 'bg-slate-700 hover:bg-slate-600')}>Subscribers ({summary ? summary.total : subs.length})</button>
         <button onClick={() => setTab('packages')} className={'px-4 py-2 rounded-lg text-sm font-semibold ' + (tab === 'packages' ? 'bg-blue-600' : 'bg-slate-700 hover:bg-slate-600')}>Packages ({packages.length})</button>
       </div>
 
@@ -190,7 +252,39 @@ export default function IspSubscribersPage() {
 
       {tab === 'subscribers' && (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">
+          {live && (() => {
+            const sel = routerFilter ? live.routers.find((x: any) => x.routerId === routerFilter) : null;
+            const total = sel ? sel.total : live.totals.total;
+            const active = sel ? sel.active : live.totals.active;
+            const offlineCount = sel ? (sel.online ? 0 : 1) : live.totals.routers - live.totals.routersOnline;
+            return (
+              <div className="mb-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+                    <p className="text-xs text-slate-400">Total Users (MikroTik PPP Secret)</p>
+                    <p className="text-2xl font-bold text-white">{total}</p>
+                  </div>
+                  <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+                    <p className="text-xs text-slate-400">Active Connections (PPP Active, online now)</p>
+                    <p className="text-2xl font-bold text-green-400">{active}</p>
+                  </div>
+                  <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">
+                    <p className="text-xs text-slate-400">Routers not reachable</p>
+                    <p className={'text-2xl font-bold ' + (offlineCount > 0 ? 'text-red-400' : 'text-white')}>{offlineCount}</p>
+                  </div>
+                </div>
+                {live.routers.filter((x: any) => !x.online && (!routerFilter || x.routerId === routerFilter)).map((x: any) => (
+                  <p key={x.routerId} className="text-xs text-red-400 mt-2 break-words">{x.name}: {x.message}</p>
+                ))}
+              </div>
+            );
+          })()}
+          <IspSubscriberSummary
+            summary={summary} status={status} packageId={packageId} shown={subs.length}
+            onStatus={setStatus} onPackage={setPackageId}
+            onAll={() => { setQ(''); setZone(''); setStatus(''); setPackageId(''); setRouterFilter(''); }}
+          />
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-3 mb-4">
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone, PPPoE, IP, ONU MAC..." className={INPUT} />
             <select value={zone} onChange={(e) => setZone(e.target.value)} className={INPUT}>
               <option value="">All zones</option>
@@ -199,6 +293,10 @@ export default function IspSubscribersPage() {
             <select value={status} onChange={(e) => setStatus(e.target.value)} className={INPUT}>
               <option value="">All statuses</option>
               {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <select value={routerFilter} onChange={(e) => setRouterFilter(e.target.value)} className={INPUT}>
+              <option value="">All routers</option>
+              {routers.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
             <select value={packageId} onChange={(e) => setPackageId(e.target.value)} className={INPUT}>
               <option value="">All packages</option>
@@ -223,23 +321,43 @@ export default function IspSubscribersPage() {
                     <th className="px-4 py-3">PPPoE / IP</th>
                     <th className="px-4 py-3">Bill day</th>
                     <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">MikroTik</th>
                     <th className="px-4 py-3">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {subs.map((s) => (
                     <tr key={s.id} className="border-t border-slate-700">
-                      <td className="px-4 py-3 text-sm">{s.name}<p className="text-xs text-slate-500">{s.phone}</p></td>
+                      <td className="px-4 py-3 text-sm">{s.name}<p className="text-xs text-slate-500">{s.customerCode ? s.customerCode + ' | ' : ''}{s.phone}</p></td>
                       <td className="px-4 py-3 text-sm">{s.zone || '-'}{s.subZone ? <span className="text-slate-500"> / {s.subZone}</span> : null}</td>
                       <td className="px-4 py-3 text-sm">{s.ispPackage ? s.ispPackage.name : '-'}<p className="text-xs text-slate-500">{s.ispPackage ? s.ispPackage.bandwidthMbps + ' Mbps' : ''}</p></td>
                       <td className="px-4 py-3 text-sm font-mono">{s.pppoeUsername || '-'}<p className="text-xs text-slate-500">{s.staticIp || ''}</p></td>
                       <td className="px-4 py-3 text-sm">{s.billingDay}</td>
                       <td className="px-4 py-3"><span className={'px-2 py-1 rounded text-xs font-semibold ' + (STATUS_CLS[s.status] || '')}>{s.status}</span></td>
                       <td className="px-4 py-3">
+                        {s.mikrotikSyncStatus === 'PUSHED' ? (
+                          <span className="px-2 py-1 rounded text-xs font-semibold bg-green-500/20 text-green-400">On MikroTik</span>
+                        ) : s.mikrotikSyncStatus === 'FAILED' ? (
+                          <div>
+                            <span className="px-2 py-1 rounded text-xs font-semibold bg-red-500/20 text-red-400">Push failed</span>
+                            {s.mikrotikSyncError ? <p className="text-xs text-red-400 mt-1 max-w-xs break-words">{s.mikrotikSyncError}</p> : null}
+                            <button onClick={() => retryPush(s)} disabled={pushing !== ''} className="mt-2 px-2 py-1 bg-orange-600 hover:bg-orange-500 rounded text-xs font-semibold disabled:opacity-50">{pushing === s.id ? 'Pushing...' : 'Retry Push to MikroTik'}</button>
+                          </div>
+                        ) : s.routerId && s.pppoeUsername ? (
+                          <div>
+                            <span className="px-2 py-1 rounded text-xs font-semibold bg-slate-600/40 text-slate-300">Not pushed</span>
+                            <button onClick={() => retryPush(s)} disabled={pushing !== ''} className="mt-2 block px-2 py-1 bg-purple-600 hover:bg-purple-500 rounded text-xs font-semibold disabled:opacity-50">{pushing === s.id ? 'Pushing...' : 'Push to MikroTik'}</button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-500">-</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-2">
                           <button onClick={() => toggleStatus(s)} className={'px-2 py-1 rounded text-xs font-semibold ' + (s.status === 'ACTIVE' ? 'bg-orange-600 hover:bg-orange-500' : 'bg-green-600 hover:bg-green-500')}>
                             {s.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
                           </button>
+                          <button onClick={() => setDetailId(s.id)} className="px-2 py-1 bg-slate-600 hover:bg-slate-500 rounded text-xs font-semibold">Details</button>
                           <button onClick={() => openEditSub(s)} className="px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs font-semibold">Edit</button>
                           <button onClick={() => deleteSub(s)} className="px-2 py-1 bg-red-600 hover:bg-red-500 rounded text-xs font-semibold">Delete</button>
                         </div>
@@ -289,6 +407,17 @@ export default function IspSubscribersPage() {
         )
       )}
 
+      {detailId && subs.find((x) => x.id === detailId) && (
+        <IspSubscriberDetails
+          sub={subs.find((x) => x.id === detailId)} routers={routers} busy={pushing !== ''} error={error} ok={ok}
+          onClose={() => setDetailId('')}
+          onToggle={toggleStatus} onPush={retryPush}
+          onEdit={(x: any) => { setDetailId(''); openEditSub(x); }}
+          onDelete={deleteSub}
+        />
+      )}
+      {showSync && <IspSyncModal packages={packages} routers={routers} onClose={() => setShowSync(false)} onDone={() => setReload((x) => x + 1)} />}
+      {showImport && <IspImportModal packages={packages} routers={routers} onClose={() => setShowImport(false)} onDone={() => setReload((x) => x + 1)} />}
       {subForm && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
           <div className="bg-slate-800 border border-slate-700 rounded-xl p-5 max-w-2xl w-full max-h-[92vh] overflow-y-auto">
@@ -317,7 +446,16 @@ export default function IspSubscribersPage() {
               <input className={INPUT} type="number" min={1} max={28} placeholder="Billing day (1-28)" value={subForm.billingDay} onChange={(e) => setS('billingDay', e.target.value)} />
               <input className={INPUT} placeholder="GPS latitude" value={subForm.gpsLat} onChange={(e) => setS('gpsLat', e.target.value)} />
               <input className={INPUT} placeholder="GPS longitude" value={subForm.gpsLng} onChange={(e) => setS('gpsLng', e.target.value)} />
-              <select className={INPUT} value={subForm.status} onChange={(e) => setS('status', e.target.value)}>
+              {!subId && (
+                <label className="flex items-start gap-2 text-sm text-slate-300 md:col-span-2 bg-slate-900 border border-slate-700 rounded-lg p-3">
+                  <input type="checkbox" className="mt-1" checked={!!subForm.pushToRouter} onChange={(e) => setSubForm({ ...subForm, pushToRouter: e.target.checked })} />
+                  <span>
+                    Also create the PPPoE user on the MikroTik router
+                    <span className="block text-xs text-slate-500">Needs a router and a PPPoE username. If the router is offline the customer is still saved and you can use &quot;Retry Push to MikroTik&quot; later.</span>
+                  </span>
+                </label>
+              )}
+<select className={INPUT} value={subForm.status} onChange={(e) => setS('status', e.target.value)}>
                 {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>

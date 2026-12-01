@@ -18,6 +18,18 @@ const SEGMENT_MODULE: Record<string, string> = {
   'new-ticket': 'TICKETS',
   inventory: 'INVENTORY',
   'inventory-requests': 'INVENTORY',
+  employees: 'EMPLOYEES',
+  email: 'EMAIL',
+  assets: 'ASSETS',
+  'my-assets': 'ASSETS',
+  devices: 'DEVICES',
+  troubleshooting: 'TROUBLESHOOTING',
+  sla: 'SLA',
+  maintenance: 'MAINTENANCE',
+  licenses: 'LICENSES',
+  kb: 'KB',
+  reports: 'REPORTS',
+  audit: 'AUDIT',
 };
 
 const ISP_SEGMENT: Record<string, string> = {

@@ -36,6 +36,7 @@ const LINKS = [
 ];
 
 const ISP_LINKS = [
+  { href: '/company/isp/dashboard', icon: '\u{1F4CA}', label: 'ISP Dashboard', module: 'ISP_SUBSCRIBERS' },
   { href: '/company/isp/subscribers', icon: '\u{1F465}', label: 'Subscribers & Packages', module: 'ISP_SUBSCRIBERS' },
   { href: '/company/isp/routers', icon: '\u{1F4E1}', label: 'MikroTik Routers', module: 'ISP_MIKROTIK' },
   { href: '/company/isp/monitoring', icon: '\u{1F4C8}', label: 'Router & OLT Monitoring', module: 'ISP_MONITORING' },

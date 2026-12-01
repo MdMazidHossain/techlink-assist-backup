@@ -101,6 +101,7 @@ export class RouterOsClient {
     parts.push(Buffer.from([0]));
     this.sock.write(Buffer.concat(parts));
     const rows: Array<Record<string, string>> = [];
+    let trapMsg: string | null = null;
     for (;;) {
       const s = await this.nextSentence();
       const attrs: Record<string, string> = {};
@@ -111,8 +112,9 @@ export class RouterOsClient {
         }
       }
       if (s[0] === '!re') rows.push(attrs);
-      else if (s[0] === '!trap' || s[0] === '!fatal') throw new Error(attrs['message'] || 'RouterOS error');
-      else if (s[0] === '!done') return rows;
+      else if (s[0] === '!fatal') throw new Error(attrs['message'] || 'RouterOS error');
+      else if (s[0] === '!trap') trapMsg = attrs['message'] || 'RouterOS error';
+      else if (s[0] === '!done') { if (trapMsg !== null) throw new Error(trapMsg); return rows; }
     }
   }
 
@@ -137,6 +139,24 @@ function tcpProbe(host: string, port: number, ms: number): Promise<string> {
     s.connect(port, host);
   });
 }
+
+export function explainRouterError(e: any, host?: string, port?: number): string {
+  const msg = String((e && e.message) || e);
+  const code = e && e.code ? String(e.code) : '';
+  const at = host ? host + ':' + (port || 8728) : 'the router';
+  if (code === 'ETIMEDOUT' || /timed out/i.test(msg)) return 'Connection timed out: ' + at + ' did not answer. Check the IP address, the network path and the firewall.';
+  if (code === 'ECONNREFUSED') return 'Port closed: ' + at + ' refused the connection. Enable the API service on the router (IP > Services > api) and check the port.';
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'Host not found: please check the IP address / host name.';
+  if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return 'The router is unreachable from the server (no route to ' + at + ').';
+  if (/invalid user|cannot log in|bad (user|login)|wrong password/i.test(msg)) return 'Login failed: wrong username or password.';
+  if (/not enough permissions/i.test(msg)) return 'The router user has no write permission. Use a user from the "write" or "full" group.';
+  if (/input does not match any value of profile/i.test(msg)) return 'The MikroTik profile of this package does not exist on the router. Create it on the router or change the package profile.';
+  if (code === 'ECONNRESET' || /connection closed/i.test(msg)) return 'The router closed the connection. Check that the API service allows this server IP address.';
+  return msg;
+}
+
+// An ONU with a receive power below this value (dBm) is shown as "low signal"
+export const LOW_SIGNAL_DBM = -27;
 
 function rnd(a: number, b: number): number {
   return a + Math.floor(Math.random() * (b - a + 1));
@@ -178,7 +198,7 @@ export class MikrotikService {
     return r;
   }
 
-  async checkOlt(olt: any): Promise<any> {
+  async checkOltLegacy(olt: any): Promise<any> {
     if (olt.simulation) {
       const ports = olt.totalPonPorts || 8;
       const active = rnd(ports * 4, ports * 16);
@@ -191,7 +211,7 @@ export class MikrotikService {
     const up = results.some((r) => r === 'open' || r === 'refused');
     return {
       status: up ? 'ONLINE' : 'OFFLINE',
-      message: up ? 'Reachable on the network. ONU/signal data needs vendor SNMP (not available yet).' : 'No response from the device',
+      message: up ? 'Reachable on the network.' : 'No response from the device',
       onuActive: null, onuOffline: null, onuLowSignal: null,
     };
   }
@@ -230,4 +250,290 @@ export class MikrotikService {
       return { ok: false, message: 'Router could not be updated: ' + String((e && e.message) || e) };
     }
   }
-}
+
+  // ---------- detailed Test Connection (works for a saved or an unsaved router) ----------
+  async testConnection(router: any): Promise<any> {
+    const info: any = { ok: false, status: 'OFFLINE', stage: 'connect', canRead: false, canWrite: null, accessLevel: 'unknown', identity: '', version: '', message: '' };
+    if (router.simulation) {
+      return { ...info, ok: true, status: 'ONLINE', simulated: true, stage: 'done', canRead: true, canWrite: true, accessLevel: 'full', identity: 'Simulation', message: 'Simulation mode: the router is assumed ONLINE with full access' };
+    }
+    const host = String(router.ipAddress || '');
+    const port = router.apiPort || 8728;
+    const t0 = Date.now();
+    const c = new RouterOsClient();
+    try {
+      try { await c.connect(host, port, 5000); } catch (e: any) { return { ...info, stage: 'connect', message: explainRouterError(e, host, port) }; }
+      try { await c.login(router.username, decryptSecret(router.password || '')); } catch (e: any) { return { ...info, stage: 'login', message: explainRouterError(e, host, port) }; }
+      info.ok = true; info.status = 'ONLINE'; info.canRead = true;
+      try { const r = await c.talk(['/system/identity/print']); if (r.length > 0) info.identity = r[0]['name'] || ''; } catch (e) { /* optional */ }
+      try { const r = await c.talk(['/system/resource/print']); if (r.length > 0) info.version = r[0]['version'] || ''; } catch (e) { /* optional */ }
+      try {
+        const me = await c.talk(['/user/print', '?name=' + router.username]);
+        const group = me.length > 0 ? String(me[0]['group'] || '') : '';
+        info.group = group;
+        if (group === 'full') { info.canWrite = true; info.accessLevel = 'full'; }
+        else if (group) {
+          const g = await c.talk(['/user/group/print', '?name=' + group]);
+          const pol = g.length > 0 ? String(g[0]['policy'] || '').split(',') : [];
+          if (pol.length > 0) {
+            info.canWrite = pol.indexOf('write') !== -1;
+            info.canRead = pol.indexOf('read') !== -1 || info.canWrite;
+            info.accessLevel = info.canWrite ? 'write' : 'read';
+          }
+        }
+      } catch (e) { /* access level could not be checked */ }
+      const who = (info.identity || 'router') + (info.version ? ' (RouterOS ' + info.version + ')' : '');
+      const acc = info.accessLevel === 'full' ? 'Access: FULL (can read and write).'
+        : info.accessLevel === 'write' ? 'Access: WRITE (can read and create/update PPPoE users).'
+        : info.accessLevel === 'read' ? 'Access: READ-ONLY (can read users and profiles, cannot create PPPoE users).'
+        : 'Access level could not be checked.';
+      info.message = 'Connected in ' + (Date.now() - t0) + ' ms to ' + who + '. ' + acc;
+      info.stage = 'done';
+      return info;
+    } finally {
+      c.close();
+    }
+  }
+
+  async checkRouterDetailedAndSave(router: any) {
+    const r = await this.testConnection(router);
+    await this.prisma.ispRouter.update({
+      where: { id: router.id },
+      data: { status: r.status, lastCheckedAt: new Date(), lastMessage: String(r.message).slice(0, 300) },
+    });
+    return r;
+  }
+
+  // Creates (or updates) the PPPoE secret of one subscriber on its router. Never throws.
+  async pushSubscriber(sub: any): Promise<any> {
+    let router: any = null;
+    try {
+      if (!sub || !sub.routerId) return { ok: false, skipped: true, message: 'No router selected for this customer' };
+      if (!sub.pppoeUsername) return { ok: false, skipped: true, message: 'No PPPoE username, nothing to create on the router' };
+      router = await this.prisma.ispRouter.findFirst({ where: { id: sub.routerId, tenantId: sub.tenantId } });
+      if (!router) return { ok: false, message: 'Router not found' };
+      const pw = decryptSecret(sub.pppoePassword || '');
+      if (!pw) return { ok: false, message: 'No PPPoE password saved for this customer. Edit the customer, set a password, then retry.' };
+      const pkg = await this.prisma.ispPackage.findFirst({ where: { id: sub.packageId, tenantId: sub.tenantId } });
+      const profile = pkg && pkg.mikrotikProfile ? pkg.mikrotikProfile : '';
+      const disabled = sub.status === 'ACTIVE' ? 'no' : 'yes';
+      if (router.simulation) return { ok: true, simulated: true, message: '[Simulation] PPPoE user ' + sub.pppoeUsername + ' pushed to ' + router.name };
+      let created = false;
+      await this.withRouter(router, async (c) => {
+        const rows = await c.talk(['/ppp/secret/print', '?name=' + sub.pppoeUsername]);
+        if (rows.length > 0) {
+          const words = ['/ppp/secret/set', '=.id=' + rows[0]['.id'], '=password=' + pw, '=disabled=' + disabled];
+          if (profile) words.push('=profile=' + profile);
+          await c.talk(words);
+        } else {
+          const words = ['/ppp/secret/add', '=name=' + sub.pppoeUsername, '=password=' + pw, '=service=pppoe', '=disabled=' + disabled];
+          if (profile) words.push('=profile=' + profile);
+          await c.talk(words);
+          created = true;
+        }
+      });
+      const note = profile ? '' : ' (package has no MikroTik profile, router default profile used)';
+      return { ok: true, created, message: (created ? 'PPPoE user created on ' : 'PPPoE user updated on ') + router.name + note };
+    } catch (e: any) {
+      return { ok: false, message: explainRouterError(e, router ? router.ipAddress : undefined, router ? router.apiPort : undefined) };
+    }
+  }
+
+  // Push + remember the result on the subscriber (status / error / time)
+  async pushAndRecord(sub: any): Promise<any> {
+    const r = await this.pushSubscriber(sub);
+    const data: any = r.ok
+      ? { mikrotikSyncStatus: 'PUSHED', mikrotikSyncError: null, mikrotikSyncedAt: new Date() }
+      : { mikrotikSyncStatus: r.skipped ? 'NOT_PUSHED' : 'FAILED', mikrotikSyncError: String(r.message || '').slice(0, 300) };
+    try {
+      await (this.prisma as any).ispSubscriber.update({ where: { id: sub.id }, data });
+    } catch (e) {
+      console.error('[isp] could not save push status');
+    }
+    return r;
+  }
+
+  // ---------- TL_NOC: OLT (parent router, private IP), ONU data, router live data ----------
+  // Total PPPoE users (/ppp/secret) and online PPPoE users (/ppp/active) of one router. Never throws.
+  async pppoeCounts(router: any): Promise<any> {
+    if (router.simulation) return { ok: true, simulated: true, total: 0, active: 0, message: 'Simulation mode: demo router' };
+    try {
+      const r = await this.withRouter(router, async (c) => {
+        const sec = await c.talk(['/ppp/secret/print', '=.proplist=.id']);
+        const act = await c.talk(['/ppp/active/print', '=.proplist=.id']);
+        return { total: sec.length, active: act.length };
+      });
+      return { ok: true, total: r.total, active: r.active, message: 'Connected' };
+    } catch (e: any) {
+      return { ok: false, total: 0, active: 0, message: explainRouterError(e, router.ipAddress, router.apiPort) };
+    }
+  }
+
+  private isPrivateHost(h: string): boolean {
+    return /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(String(h || ''));
+  }
+
+  async onuStats(oltId: string): Promise<{ onuActive: number; onuOffline: number; onuLowSignal: number } | null> {
+    const rows: any[] = await (this.prisma as any).ispOnu.findMany({ where: { oltId }, select: { status: true, rxPowerDbm: true } });
+    if (rows.length === 0) return null;
+    let active = 0;
+    let offline = 0;
+    let low = 0;
+    rows.forEach((r) => {
+      if (r.status === 'ONLINE') {
+        active++;
+        if (r.rxPowerDbm !== null && r.rxPowerDbm !== undefined && r.rxPowerDbm < LOW_SIGNAL_DBM) low++;
+      } else {
+        offline++;
+      }
+    });
+    return { onuActive: active, onuOffline: offline, onuLowSignal: low };
+  }
+
+  // demo ONU rows for simulation-mode OLTs
+  private async simulateOnus(olt: any) {
+    const db: any = this.prisma as any;
+    const ports = olt.totalPonPorts || 8;
+    const data: any[] = [];
+    for (let p = 1; p <= ports; p++) {
+      const n = rnd(4, 12);
+      for (let i = 1; i <= n; i++) {
+        const off = Math.random() < 0.06;
+        const rx = -(17 + Math.random() * Math.random() * 12);
+        data.push({
+          tenantId: olt.tenantId,
+          oltId: olt.id,
+          ponPort: String(p),
+          onuKey: p + ':' + i,
+          serial: 'SIM' + (p * 100 + i).toString(16).toUpperCase().padStart(5, '0'),
+          name: 'ONU ' + p + '/' + i,
+          status: off ? 'OFFLINE' : 'ONLINE',
+          rxPowerDbm: off ? null : Math.round(rx * 10) / 10,
+        });
+      }
+    }
+    await db.ispOnu.deleteMany({ where: { oltId: olt.id } });
+    if (data.length > 0) await db.ispOnu.createMany({ data });
+  }
+
+  private async checkOltViaRouter(olt: any): Promise<any> {
+    const none = { onuActive: null, onuOffline: null, onuLowSignal: null };
+    const router = await this.prisma.ispRouter.findFirst({ where: { id: olt.parentRouterId, tenantId: olt.tenantId } });
+    if (!router) return { status: 'OFFLINE', message: 'The parent MikroTik router was not found (deleted?). Select another parent router for this OLT.', ...none };
+    if (router.simulation) return { status: 'ONLINE', message: 'Parent router "' + router.name + '" is in simulation mode: the OLT is assumed reachable.', ...none };
+    try {
+      let recv = 0;
+      let timeRows = 0;
+      let avg = '';
+      await this.withRouter(router, async (c) => {
+        const rows = await c.talk(['/ping', '=address=' + olt.ipAddress, '=count=3']);
+        rows.forEach((r) => {
+          const n = parseInt(r['received'] || '0', 10);
+          if (n > recv) recv = n;
+          if (r['time']) timeRows++;
+          if (r['avg-rtt']) avg = r['avg-rtt'];
+        });
+      });
+      if (timeRows > recv) recv = timeRows;
+      if (recv > 0) {
+        return { status: 'ONLINE', message: 'Reachable through parent router "' + router.name + '" (' + recv + '/3 ping replies' + (avg ? ', avg ' + avg : '') + ').', ...none };
+      }
+      return { status: 'OFFLINE', message: 'Parent router "' + router.name + '" is online, but the OLT ' + olt.ipAddress + ' did not answer ping. Check the OLT power, the link / VLAN between the router and the OLT, and the OLT IP address.', ...none };
+    } catch (e: any) {
+      return { status: 'OFFLINE', message: 'Parent router "' + router.name + '" could not be reached, so the OLT cannot be checked: ' + explainRouterError(e, router.ipAddress, router.apiPort), ...none };
+    }
+  }
+
+  async checkOlt(olt: any): Promise<any> {
+    if (olt.simulation) {
+      await this.simulateOnus(olt);
+      const st = await this.onuStats(olt.id);
+      return {
+        status: 'ONLINE', message: 'Simulation mode: demo ONU data',
+        onuActive: st ? st.onuActive : null, onuOffline: st ? st.onuOffline : null, onuLowSignal: st ? st.onuLowSignal : null,
+      };
+    }
+    let res: any;
+    if (olt.parentRouterId) {
+      res = await this.checkOltViaRouter(olt);
+    } else {
+      res = await this.checkOltLegacy(olt);
+      if (res.status === 'OFFLINE' && this.isPrivateHost(olt.ipAddress)) {
+        res.message = 'No response. ' + olt.ipAddress + ' is a private IP address that this server cannot reach directly. Select a parent MikroTik router for this OLT: the router will check it for you.';
+      }
+    }
+    const st = await this.onuStats(olt.id);
+    if (st) { res.onuActive = st.onuActive; res.onuOffline = st.onuOffline; res.onuLowSignal = st.onuLowSignal; }
+    return res;
+  }
+
+  // Interfaces (up / down / disabled + byte counters), resource and PPPoE sessions of one router. Never throws.
+  async routerLive(router: any, light = false): Promise<any> {
+    const now = Date.now();
+    if (router.simulation) {
+      const t = Math.floor(now / 1000);
+      const defs: any[] = [
+        { name: 'ether1-WAN', type: 'ether', up: true, rate: 420000, comment: 'Upstream' },
+        { name: 'ether2-LAN', type: 'ether', up: true, rate: 180000, comment: '' },
+        { name: 'ether3-OLT', type: 'ether', up: true, rate: 260000, comment: 'To OLT' },
+        { name: 'sfp1', type: 'ether', up: false, rate: 0, comment: 'Spare' },
+        { name: 'bridge-lan', type: 'bridge', up: true, rate: 90000, comment: '' },
+      ];
+      const interfaces = defs.map((d, i) => ({
+        name: d.name, type: d.type, running: d.up, disabled: false, comment: d.comment,
+        rxByte: String(t * d.rate + i * 1000 + (d.up ? rnd(0, 400000) : 0)),
+        txByte: String(Math.floor(t * d.rate * 0.4) + (d.up ? rnd(0, 150000) : 0)),
+      }));
+      return {
+        ok: true, simulated: true, serverTime: now, message: 'Simulation mode: demo data', interfaces, dynamicCount: 0, pppActive: 42,
+        resource: { identity: 'Simulation', version: 'simulation', boardName: 'sim', uptime: '1d 02:11:05', cpuLoad: rnd(5, 25), freeMemory: 180000000, totalMemory: 268435456 },
+      };
+    }
+    const host = String(router.ipAddress || '');
+    const port = router.apiPort || 8728;
+    const c = new RouterOsClient();
+    try {
+      try { await c.connect(host, port, 5000); } catch (e: any) { return { ok: false, serverTime: now, message: explainRouterError(e, host, port), interfaces: [] }; }
+      try { await c.login(router.username, decryptSecret(router.password || '')); } catch (e: any) { return { ok: false, serverTime: now, message: explainRouterError(e, host, port), interfaces: [] }; }
+      let rows: Array<Record<string, string>> = [];
+      try {
+        rows = await c.talk(['/interface/print']);
+      } catch (e: any) {
+        return { ok: false, serverTime: now, message: 'Connected, but the interface list could not be read: ' + explainRouterError(e, host, port), interfaces: [] };
+      }
+      const list = rows.filter((r) => r['dynamic'] !== 'true');
+      const interfaces = list.map((r) => ({
+        name: r['name'] || '',
+        type: r['type'] || '',
+        running: r['running'] === 'true',
+        disabled: r['disabled'] === 'true',
+        comment: r['comment'] || '',
+        rxByte: r['rx-byte'] || '0',
+        txByte: r['tx-byte'] || '0',
+      }));
+      const out: any = { ok: true, serverTime: Date.now(), message: 'Connected', interfaces, dynamicCount: rows.length - list.length };
+      if (!light) {
+        try {
+          const id = await c.talk(['/system/identity/print']);
+          const rs = await c.talk(['/system/resource/print']);
+          const r0: any = rs.length > 0 ? rs[0] : {};
+          out.resource = {
+            identity: id.length > 0 ? id[0]['name'] || '' : '',
+            version: r0['version'] || '',
+            boardName: r0['board-name'] || '',
+            uptime: r0['uptime'] || '',
+            cpuLoad: parseInt(r0['cpu-load'] || '0', 10),
+            freeMemory: parseInt(r0['free-memory'] || '0', 10),
+            totalMemory: parseInt(r0['total-memory'] || '0', 10),
+          };
+        } catch (e: any) { /* optional */ }
+        try {
+          const act = await c.talk(['/ppp/active/print', '=.proplist=.id']);
+          out.pppActive = act.length;
+        } catch (e: any) { /* optional */ }
+      }
+      return out;
+    } finally {
+      c.close();
+    }
+  }}

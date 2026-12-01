@@ -1,5 +1,21 @@
 // The modules a company can use. Keep this list in sync with apps/web/lib/modules.ts
-export const OFFICE_MODULES: string[] = ['HR', 'ATTENDANCE', 'PAYROLL', 'TICKETS', 'LIVE_CHAT', 'INVENTORY', 'ATS'];
+export const HR_MODULES: string[] = ['HR', 'EMPLOYEES', 'ATTENDANCE', 'PAYROLL', 'ATS', 'EMAIL'];
+
+export const IT_MODULES: string[] = [
+  'TICKETS',
+  'LIVE_CHAT',
+  'ASSETS',
+  'INVENTORY',
+  'DEVICES',
+  'TROUBLESHOOTING',
+  'SLA',
+  'MAINTENANCE',
+  'LICENSES',
+];
+
+export const CONTENT_MODULES: string[] = ['KB', 'REPORTS', 'AUDIT'];
+
+export const OFFICE_MODULES: string[] = [...HR_MODULES, ...IT_MODULES, ...CONTENT_MODULES];
 
 export const ISP_MODULES: string[] = [
   'ISP_SUBSCRIBERS',
@@ -11,6 +27,11 @@ export const ISP_MODULES: string[] = [
 ];
 
 export const ALL_MODULES: string[] = [...OFFICE_MODULES, ...ISP_MODULES];
+
+// Modules added later. Companies that were saved before these existed get them added once (see ModulesService).
+export const NEW_MODULES: string[] = [
+  'EMPLOYEES', 'EMAIL', 'ASSETS', 'DEVICES', 'TROUBLESHOOTING', 'SLA', 'MAINTENANCE', 'LICENSES', 'KB', 'REPORTS', 'AUDIT',
+];
 
 export const PLAN_TYPES: string[] = ['CORPORATE_OFFICE', 'ISP_NETWORK_PRO', 'CUSTOM'];
 

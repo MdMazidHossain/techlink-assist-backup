@@ -1,12 +1,16 @@
 import {
-  Controller, Get, Post, Patch, Delete, Body, Param, Query, Req, UseGuards,
+  Controller, Get, Post, Patch, Delete, Body, Param, Query, Req, Res, UploadedFile, UseInterceptors, UseGuards,
   ConflictException, NotFoundException, BadRequestException, ForbiddenException,
 } from '@nestjs/common';
 import { Request } from 'express';
+import type { Response } from 'express';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { UsersService } from './users.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TenantGuard } from '../auth/tenant.guard';
 import { PrismaService } from '../prisma/prisma.service';
+import { ModulesService } from '../modules/modules.service';
+import { ALL_MODULES } from '../modules/modules.constants';
 import { ALL_PERMISSIONS, DEFAULT_BASE_PERMISSIONS } from '../auth/permissions.constants';
 import * as bcrypt from 'bcrypt';
 
@@ -32,6 +36,7 @@ const USER_SELECT = {
   canViewLeaveBalance: true,
   employeeId: true,
   supervisorId: true,
+  exemptFromAttendance: true,
 };
 
 @Controller('users')
@@ -39,6 +44,7 @@ const USER_SELECT = {
 export class UsersController {
   constructor(
     private readonly usersService: UsersService,
+    private readonly modulesService: ModulesService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -130,9 +136,18 @@ export class UsersController {
     return { supervisor: me && me.supervisor ? me.supervisor : null, hasSupervisors: total > 0 };
   }
 
+  // The features (modules) of the logged-in user's company. The sidebar uses this list.
+  @Get('me/features')
+  async getMyFeatures(@Req() req: AuthReq) {
+    if (req.user.role === 'SUPER_ADMIN') return { planType: 'CUSTOM', features: ALL_MODULES };
+    const info = await this.modulesService.forTenant(req.user.tenantId);
+    return { planType: info.planType, features: info.modules };
+  }
   @Get('permissions-list')
-  getPermissionsList() {
-    return ALL_PERMISSIONS;
+  async getPermissionsList(@Req() req: AuthReq) {
+    const info = req.user.role === 'SUPER_ADMIN' ? null : await this.modulesService.forTenant(req.user.tenantId);
+    const hasIsp = !info || info.modules.some((m) => m.indexOf('ISP_') === 0);
+    return ALL_PERMISSIONS.filter((p) => hasIsp || p.category.indexOf('ISP') !== 0);
   }
 
   @Get('me/permissions')
@@ -166,6 +181,28 @@ export class UsersController {
     };
   }
 
+  // CSV template for bulk import (Company Admin only)
+  @Get('import-template')
+  importTemplate(@Req() req: AuthReq, @Res() res: Response) {
+    if (!this.isAdmin(req.user)) throw new ForbiddenException('Only a Company Admin can import employees');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="employee-import-template.csv"');
+    res.send(this.usersService.importTemplate());
+  }
+
+  // Bulk import employees from a CSV file (form field "file", optional "commonPassword")
+  @Post('import')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 2 * 1024 * 1024 } }))
+  importEmployees(@Req() req: AuthReq, @UploadedFile() file: any, @Body() body: any) {
+    if (!this.isAdmin(req.user)) throw new ForbiddenException('Only a Company Admin can import employees');
+    if (!file || !file.buffer) throw new BadRequestException('Please choose a CSV file');
+    return this.usersService.importEmployees(
+      req.user.tenantId,
+      file.buffer,
+      String(body && body.commonPassword ? body.commonPassword : ''),
+    );
+  }
+
   @Post()
   async create(@Req() req: AuthReq, @Body() data: any) {
     await this.assertCan(req.user, 'create_employee', 'You are not allowed to add employees');
@@ -197,6 +234,11 @@ export class UsersController {
     await this.assertEmployeeIdFree(req.user.tenantId, employeeId);
     const supervisorId = await this.checkSupervisor(req.user.tenantId, data.supervisorId);
 
+    const exemptFromAttendance = data.exemptFromAttendance === true;
+    if (exemptFromAttendance && !this.isAdmin(req.user)) {
+      throw new ForbiddenException('Only a Company Admin can exempt an employee from Check-In/Check-Out');
+    }
+
     const passwordHash = await bcrypt.hash(password, 10);
 
     let permissions: string[] = [];
@@ -222,6 +264,7 @@ export class UsersController {
           managerId: data.managerId || null,
           employeeId,
           supervisorId,
+          exemptFromAttendance,
         },
         select: USER_SELECT,
       });
@@ -306,6 +349,14 @@ export class UsersController {
     }
     if (data.supervisorId !== undefined) {
       upd.supervisorId = await this.checkSupervisor(req.user.tenantId, data.supervisorId);
+    }
+
+    if (data.exemptFromAttendance !== undefined) {
+      const exempt = data.exemptFromAttendance === true;
+      if (exempt !== user.exemptFromAttendance) {
+        if (!actorAdmin) throw new ForbiddenException('Only a Company Admin can change the Check-In/Check-Out exemption');
+        upd.exemptFromAttendance = exempt;
+      }
     }
 
     return this.prisma.user.update({ where: { id }, data: upd, select: USER_SELECT });
