@@ -253,7 +253,7 @@ export class SupervisorService {
       '<p>Reason: ' + esc(why) + '</p>' +
       '<p style="margin-top:16px;"><a href="' + base + '/employee/leave" style="background:#3b82f6;color:#ffffff;padding:10px 20px;text-decoration:none;border-radius:5px;display:inline-block;">Open My Leaves</a></p>' +
       '</div></div>';
-    await this.safeMail(tenantId, leave.userEmail, '[TechLink Assist] Leave rejected', html);
+    await this.safeMail(tenantId, leave.userEmail, 'Leave rejected', html);
 
     return updated;
   }

@@ -482,7 +482,7 @@ export class LeaveBalanceService {
       </div>
     `;
 
-    await this.email.sendEmail(user.email, '[TechLink Assist] Your Leave Balance ' + year, html);
+    await this.email.sendEmail(user.email, 'Your Leave Balance ' + year, html);
 
     try {
       await this.audit.log({

@@ -79,10 +79,10 @@ export class LeaveService {
     );
   }
 
-  private async safeMail(tenantId: string, to: string, subject: string, html: string) {
+  private async safeMail(tenantId: string, to: string, subject: string, html: string, senderName?: string, senderEmail?: string) {
     try {
       if (!to) return;
-      await this.mailer.sendTenantEmail({ tenantId, to, subject, html });
+      await this.mailer.sendTenantEmail({ tenantId, to, subject, html, senderName, senderEmail });
     } catch (e: any) {
       console.error('Leave email failed:', e);
     }
@@ -109,7 +109,7 @@ export class LeaveService {
       await this.safeNotify(tenantId, h.id, 'New Leave Request', leave.userName + ' requested ' + typeName + ' (' + range + ')', hrLink);
       // The Company Owner is never emailed, only notified in the app
       if (!h.isOwner) {
-        await this.safeMail(tenantId, h.email, '[TechLink Assist] New Leave Request', this.mailHtml('New Leave Request', lines, hrLink));
+        await this.safeMail(tenantId, h.email, 'New Leave Request', this.mailHtml('New Leave Request', lines, hrLink));
       }
     }
 
@@ -122,12 +122,12 @@ export class LeaveService {
         await this.safeNotify(tenantId, supUser.id, 'Leave Approval Needed', leave.userName + ' requested ' + typeName + ' (' + range + ')', '/employee/supervisor-approvals');
       }
       const supHtml = this.mailHtml('Leave Approval Needed', lines, '/employee/supervisor-approvals');
-      await this.safeMail(tenantId, supervisor.email, '[TechLink Assist] Leave Approval Needed', supHtml);
+      await this.safeMail(tenantId, supervisor.email, 'Leave Approval Needed', supHtml);
     }
   }
 
   // HR approve / reject: Employee gets Email (notification is sent separately)
-  private async mailEmployee(tenantId: string, leave: any, typeName: string, outcome: string, note: string) {
+  private async mailEmployee(tenantId: string, leave: any, typeName: string, outcome: string, note: string, senderName?: string, senderEmail?: string) {
     const approved = outcome === 'APPROVED';
     const range = ymdOf(leave.startDate) + ' to ' + ymdOf(leave.endDate);
     const lines: string[] = [
@@ -136,13 +136,22 @@ export class LeaveService {
       'Dates: ' + range,
     ];
     if (approved) {
-      lines.push('\u0986\u09AA\u09A8\u09BE\u09B0 \u099B\u09C1\u099F\u09BF \u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964');
     } else {
       if (note) lines.push('Reason: ' + note);
-      lines.push('\u0986\u09AA\u09A8\u09BE\u09B0 \u099B\u09C1\u099F\u09BF \u09AC\u09BE\u09A4\u09BF\u09B2 \u0995\u09B0\u09BE \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964');
     }
     const html = this.mailHtml(approved ? 'Leave Approved' : 'Leave Rejected', lines, '/employee/leave');
-    await this.safeMail(tenantId, leave.userEmail, '[TechLink Assist] Leave ' + (approved ? 'Approved' : 'Rejected'), html);
+    await this.safeMail(tenantId, leave.userEmail, 'Leave ' + (approved ? 'Approved' : 'Rejected'), html, senderName, senderEmail);
+  }
+
+  // Name of the person who approved / rejected (email sender name)
+  private async approverName(userId: string): Promise<string | undefined> {
+    try {
+      const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true } });
+      const full = u ? (String(u.firstName || '') + ' ' + String(u.lastName || '')).trim() : '';
+      return full || undefined;
+    } catch (e: any) {
+      return undefined;
+    }
   }
 
   async getAll(tenantId: string, user: any, filters: { search?: string; status?: string; leaveType?: string } = {}) {
@@ -371,7 +380,7 @@ export class LeaveService {
       '/employee/leave',
     );
 
-    await this.mailEmployee(tenantId, leave, name, 'APPROVED', '');
+    await this.mailEmployee(tenantId, leave, name, 'APPROVED', '', await this.approverName(user.userId), user.email);
 
     return updated;
   }
@@ -408,7 +417,7 @@ export class LeaveService {
       '/employee/leave',
     );
 
-    await this.mailEmployee(tenantId, leave, name, 'REJECTED', why);
+    await this.mailEmployee(tenantId, leave, name, 'REJECTED', why, await this.approverName(user.userId), user.email);
 
     return updated;
   }

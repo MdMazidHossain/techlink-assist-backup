@@ -10,6 +10,7 @@ export default function LeaveApprovalsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [types, setTypes] = useState<any[]>([]);
+  const [expandedReasons, setExpandedReasons] = useState<Record<string, boolean>>({});
 
   const fetchLeaves = async () => {
     if (!localStorage.getItem('token')) { window.location.href = '/login'; return; }
@@ -169,7 +170,28 @@ export default function LeaveApprovalsPage() {
                       <span className="text-slate-500">-</span>
                     )}
                   </td>
-                  <td className="px-6 py-4 text-sm text-slate-400 max-w-xs truncate">{leave.reason}</td>
+                  <td className="px-6 py-4 text-sm align-top">
+                    {leave.reason ? (
+                      <div className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 w-56 max-w-xs">
+                        <p
+                          className="text-slate-300 break-words whitespace-pre-wrap"
+                          style={expandedReasons[leave.id] ? undefined : { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+                        >
+                          {leave.reason}
+                        </p>
+                        {String(leave.reason).length > 60 && (
+                          <button
+                            onClick={() => setExpandedReasons((p) => ({ ...p, [leave.id]: !p[leave.id] }))}
+                            className="mt-1 text-xs text-blue-400 hover:text-blue-300"
+                          >
+                            {expandedReasons[leave.id] ? 'Show less' : 'Show more'}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-slate-500">-</span>
+                    )}
+                  </td>
                   <td className="px-6 py-4">
                     <span className={`px-2 py-1 rounded text-xs font-semibold ${getStatusStyle(leave.status)}`}>{leave.status}</span>
                   </td>
@@ -207,7 +229,25 @@ export default function LeaveApprovalsPage() {
               {leave.supervisor && (
                 <p className="text-xs text-slate-400 mt-2">Supervisor: {leave.supervisor.name} - <span className={`px-2 py-0.5 rounded font-semibold ${supStyle(leave.supervisorStatus)}`}>{supCap(leave.supervisorStatus)}</span></p>
               )}
-              {leave.reason && <p className="text-sm text-slate-400 mt-2 break-words">{leave.reason}</p>}
+              {leave.reason && (
+                <div className="mt-2 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2">
+                  <p className="text-xs text-slate-500 mb-1">Reason</p>
+                  <p
+                    className="text-sm text-slate-300 break-words whitespace-pre-wrap"
+                    style={expandedReasons[leave.id] ? undefined : { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+                  >
+                    {leave.reason}
+                  </p>
+                  {String(leave.reason).length > 60 && (
+                    <button
+                      onClick={() => setExpandedReasons((p) => ({ ...p, [leave.id]: !p[leave.id] }))}
+                      className="mt-1 text-xs text-blue-400 hover:text-blue-300"
+                    >
+                      {expandedReasons[leave.id] ? 'Show less' : 'Show more'}
+                    </button>
+                  )}
+                </div>
+              )}
               {leave.status === 'PENDING' && (
                 <div className="flex gap-2 mt-3">
                   <button onClick={() => approve(leave.id)} className="flex-1 px-3 py-2 bg-green-600 hover:bg-green-500 rounded text-sm font-semibold">Approve</button>

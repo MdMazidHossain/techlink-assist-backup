@@ -263,12 +263,12 @@ export class TicketsService {
             message: `${creator?.firstName} ${creator?.lastName} sent: ${ticket.subject}`,
             link: m.role === 'EMPLOYEE' ? '/employee/tickets' : m.role === 'TECHNICIAN' ? '/technician/tickets' : '/company/tickets',
           });
-          this.emailService.sendTicketAssignedEmail(m.email, ticket).catch(() => {});
+          this.emailService.sendTicketAssignedEmail(m.email, ticket, tenantId, [creator?.firstName, creator?.lastName].filter(Boolean).join(' ') || undefined, creator?.email).catch(() => {});
         }
       }
 
       if (assigneeInfo && assigneeInfo.id !== userId) {
-        this.emailService.sendTicketAssignedEmail(assigneeInfo.email, ticket).catch(() => {});
+        this.emailService.sendTicketAssignedEmail(assigneeInfo.email, ticket, tenantId, [creator?.firstName, creator?.lastName].filter(Boolean).join(' ') || undefined, creator?.email).catch(() => {});
       }
     } catch (err) {
       console.error('Department notification failed:', err);
@@ -323,7 +323,7 @@ export class TicketsService {
         message: `${assigner?.firstName} ${assigner?.lastName} assigned: ${ticket.subject}`,
         link: assignedUser.role === 'EMPLOYEE' ? '/employee/tickets' : assignedUser.role === 'TECHNICIAN' ? '/technician/tickets' : '/company/tickets',
       });
-      this.emailService.sendTicketAssignedEmail(assignedUser.email, ticket).catch(() => {});
+      this.emailService.sendTicketAssignedEmail(assignedUser.email, ticket, tenantId, [assigner?.firstName, assigner?.lastName].filter(Boolean).join(' ') || undefined, assigner?.email).catch(() => {});
     }
 
     if (assigner?.role !== 'COMPANY_ADMIN') {

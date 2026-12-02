@@ -245,7 +245,7 @@ export class SuperAdminBillingService implements OnModuleInit, OnModuleDestroy {
           }
           await this.email.sendEmail(
             a.email,
-            '[TechLink Assist] New invoice ' + invoice.invoiceNumber,
+            'New invoice ' + invoice.invoiceNumber,
             '<div style="font-family: Arial; padding: 20px;"><h2>New Invoice</h2>' +
               '<p>Hello ' + a.firstName + ',</p>' +
               '<p>A new invoice was created for <strong>' + t.name + '</strong>.</p>' +
